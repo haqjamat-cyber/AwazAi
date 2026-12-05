@@ -1,67 +1,139 @@
 package com.awazai.tts
 
-import android.content.ContentResolver
-import android.net.Uri
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 
-class VoiceProfileManager(filesDir: File) {
+class VoiceProfileManager(private val context: Context) {
 
-    private val profilesDir = File(filesDir, "voice_profiles").apply { mkdirs() }
+    private val prefs = context.getSharedPreferences("awazai_v3_prefs", Context.MODE_PRIVATE)
 
-    fun listProfiles(): List<VoiceProfile> {
-        return profilesDir.listFiles()
-            ?.filter { it.isFile && it.length() > 1024 }
-            ?.sortedByDescending { it.lastModified() }
-            ?.map { file ->
-                VoiceProfile(
-                    name = file.nameWithoutExtension.replace("_", " "),
-                    file = file
-                )
+    val profilesDir: File
+        get() = File(context.filesDir, "voice_profiles").apply { mkdirs() }
+
+    val historyDir: File
+        get() = File(context.filesDir, "audio_history").apply { mkdirs() }
+
+    fun getColabUrl(): String = prefs.getString("colab_url", "") ?: ""
+
+    fun saveColabUrl(url: String) {
+        prefs.edit().putString("colab_url", url.trim()).apply()
+    }
+
+    fun getProfiles(): List<VoiceProfile> {
+        val raw = prefs.getString("profiles_json", "[]") ?: "[]"
+        val list = mutableListOf<VoiceProfile>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val path = obj.getString("filePath")
+                if (File(path).exists()) {
+                    list.add(
+                        VoiceProfile(
+                            id = obj.getString("id"),
+                            name = obj.getString("name"),
+                            filePath = path,
+                            sampleTranscript = obj.optString("sampleTranscript", ""),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
             }
-            ?: emptyList()
-    }
-
-    fun targetWavFile(profileName: String): File {
-        val safe = sanitizeName(profileName)
-        return File(profilesDir, "$safe.wav")
-    }
-
-    fun importFromUri(contentResolver: ContentResolver, uri: Uri, profileName: String): VoiceProfile {
-        val mime = contentResolver.getType(uri) ?: "audio/wav"
-        val ext = when {
-            mime.contains("mpeg") || mime.contains("mp3") -> "mp3"
-            mime.contains("mp4") || mime.contains("m4a") -> "m4a"
-            mime.contains("ogg") -> "ogg"
-            else -> "wav"
+        } catch (_: Exception) {
         }
-        val safe = sanitizeName(profileName)
-        val outFile = File(profilesDir, "$safe.$ext")
+        return list.sortedByDescending { it.createdAt }
+    }
 
-        contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(outFile).use { output ->
-                input.copyTo(output)
+    fun addProfile(profile: VoiceProfile) {
+        val current = getProfiles().filterNot { it.id == profile.id }.toMutableList()
+        current.add(0, profile)
+        saveProfiles(current)
+    }
+
+    fun deleteProfile(id: String) {
+        val current = getProfiles().toMutableList()
+        val target = current.find { it.id == id }
+        if (target != null) {
+            File(target.filePath).delete()
+            current.remove(target)
+            saveProfiles(current)
+        }
+    }
+
+    private fun saveProfiles(list: List<VoiceProfile>) {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("filePath", p.filePath)
+                    put("sampleTranscript", p.sampleTranscript)
+                    put("createdAt", p.createdAt)
+                }
+            )
+        }
+        prefs.edit().putString("profiles_json", arr.toString()).apply()
+    }
+
+    fun getHistory(): List<GeneratedAudioItem> {
+        val raw = prefs.getString("history_json", "[]") ?: "[]"
+        val list = mutableListOf<GeneratedAudioItem>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val path = obj.getString("filePath")
+                if (File(path).exists()) {
+                    list.add(
+                        GeneratedAudioItem(
+                            id = obj.getString("id"),
+                            title = obj.getString("title"),
+                            voiceLabel = obj.getString("voiceLabel"),
+                            filePath = path,
+                            isClone = obj.optBoolean("isClone", false),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
             }
-        } ?: throw IllegalStateException("Audio file read nahi ho payi.")
-
-        if (outFile.length() < 1024) {
-            outFile.delete()
-            throw IllegalStateException("Selected audio file khali ya invalid hai.")
+        } catch (_: Exception) {
         }
-        return VoiceProfile(name = safe.replace("_", " "), file = outFile)
+        return list.sortedByDescending { it.createdAt }
     }
 
-    fun deleteProfile(profile: VoiceProfile) {
-        if (profile.file.exists()) {
-            profile.file.delete()
+    fun addHistory(item: GeneratedAudioItem) {
+        val current = getHistory().toMutableList()
+        current.add(0, item)
+        saveHistory(current)
+    }
+
+    fun deleteHistoryItem(id: String) {
+        val current = getHistory().toMutableList()
+        val target = current.find { it.id == id }
+        if (target != null) {
+            File(target.filePath).delete()
+            current.remove(target)
+            saveHistory(current)
         }
     }
 
-    private fun sanitizeName(raw: String): String {
-        val cleaned = raw.trim()
-            .replace(Regex("[^a-zA-Z0-9_\\- ]"), "")
-            .replace(Regex("\\s+"), "_")
-            .take(28)
-        return cleaned.ifBlank { "Voice_${System.currentTimeMillis() % 10000}" }
+    private fun saveHistory(list: List<GeneratedAudioItem>) {
+        val arr = JSONArray()
+        list.forEach { h ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", h.id)
+                    put("title", h.title)
+                    put("voiceLabel", h.voiceLabel)
+                    put("filePath", h.filePath)
+                    put("isClone", h.isClone)
+                    put("createdAt", h.createdAt)
+                }
+            )
+        }
+        prefs.edit().putString("history_json", arr.toString()).apply()
     }
 }

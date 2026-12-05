@@ -1,50 +1,83 @@
 package com.awazai.tts
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
-import android.media.MediaPlayer
+import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,340 +87,132 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         setContent {
-            val darkColors = darkColorScheme(
-                primary = Color(0xFFD4AF37),
-                onPrimary = Color(0xFF121212),
-                background = Color(0xFF0E0E10),
-                surface = Color(0xFF18181C),
-                onBackground = Color(0xFFF2F2F2),
-                onSurface = Color(0xFFF2F2F2)
-            )
-            MaterialTheme(colorScheme = darkColors) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    AwazAiApp()
-                }
+            AwazPremiumTheme {
+                AwazStudioApp()
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class StudioTab(val title: String) {
+    NEURAL("Neural Voices"),
+    CLONE("Voice Clone"),
+    HISTORY("Library")
+}
+
 @Composable
-fun AwazAiApp() {
+fun AwazStudioApp() {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-    var isPlaying by remember { mutableStateOf(false) }
-
-    fun stopAudio() {
-        mediaPlayer?.let {
-            runCatching {
-                if (it.isPlaying) it.stop()
-                it.release()
-            }
-        }
-        mediaPlayer = null
-        isPlaying = false
-    }
-
-    fun playAudio(file: File) {
-        stopAudio()
-        val mp = MediaPlayer().apply {
-            setDataSource(file.absolutePath)
-            setOnCompletionListener { isPlaying = false }
-            prepare()
-            start()
-        }
-        mediaPlayer = mp
-        isPlaying = true
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { stopAudio() }
-    }
-
-    Scaffold(
-        topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text("AwazAI", fontWeight = FontWeight.Bold)
-                            Text(
-                                "Neural TTS + Voice Clone Studio",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                )
-                TabRow(selectedTabIndex = selectedTab) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("Neural Voices") }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text("Voice Clone") }
-                    )
-                }
-            }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            if (selectedTab == 0) {
-                NeuralVoicesTab(
-                    context = context,
-                    isPlaying = isPlaying,
-                    onPlay = ::playAudio,
-                    onStop = ::stopAudio
-                )
-            } else {
-                VoiceCloneTab(
-                    context = context,
-                    isPlaying = isPlaying,
-                    onPlay = ::playAudio,
-                    onStop = ::stopAudio
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun NeuralVoicesTab(
-    context: Context,
-    isPlaying: Boolean,
-    onPlay: (File) -> Unit,
-    onStop: () -> Unit
-) {
     val scope = rememberCoroutineScope()
-    val engine = remember { EdgeTtsEngine(context.cacheDir) }
 
-    var selectedLanguage by remember { mutableStateOf(AppLanguage.HINDI) }
-    var selectedVoice by remember { mutableStateOf(VoiceCatalog.voicesFor(AppLanguage.HINDI).first()) }
-    var textInput by remember { mutableStateOf(AppLanguage.HINDI.sampleText) }
+    val ttsEngine = remember { EdgeTtsEngine() }
+    val cloneEngine = remember { VoiceCloneEngine() }
+    val profileManager = remember { VoiceProfileManager(context) }
+    val player = remember { AudioPlayerManager(context) }
+    val recorder = remember { WavAudioRecorder() }
+
+    val playbackState by player.state.collectAsState()
+
+    var activeTab by remember { mutableStateOf(StudioTab.NEURAL) }
+
+    var selectedLang by remember { mutableStateOf(VoiceCatalog.languages.first()) }
+    var availableVoices by remember(selectedLang) {
+        mutableStateOf(VoiceCatalog.voicesForLanguage(selectedLang.code))
+    }
+    var selectedVoice by remember(selectedLang) {
+        mutableStateOf(availableVoices.first())
+    }
+    var ttsText by remember { mutableStateOf(selectedLang.sampleText) }
     var speedPercent by remember { mutableFloatStateOf(0f) }
+    var pitchHz by remember { mutableFloatStateOf(0f) }
+    var isGeneratingTts by remember { mutableStateOf(false) }
 
-    var isLoading by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf("Ready — Online Neural Engine (Hindi, Urdu, Bengali, English)") }
-    var lastAudioFile by remember { mutableStateOf<File?>(null) }
+    var showLangSheet by remember { mutableStateOf(false) }
+    var showVoiceSheet by remember { mutableStateOf(false) }
+    var showCloneModelSheet by remember { mutableStateOf(false) }
+    var showCloneLangSheet by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text("Language chuno", style = MaterialTheme.typography.labelLarge)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(AppLanguage.entries) { lang ->
-                FilterChip(
-                    selected = selectedLanguage == lang,
-                    onClick = {
-                        selectedLanguage = lang
-                        selectedVoice = VoiceCatalog.voicesFor(lang).first()
-                        textInput = lang.sampleText
-                    },
-                    label = { Text(lang.label) }
-                )
-            }
-        }
-
-        Text("Voice chuno", style = MaterialTheme.typography.labelLarge)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(VoiceCatalog.voicesFor(selectedLanguage)) { voice ->
-                FilterChip(
-                    selected = selectedVoice.id == voice.id,
-                    onClick = { selectedVoice = voice },
-                    label = { Text("${voice.displayName} • ${voice.gender}") }
-                )
-            }
-        }
-
-        OutlinedTextField(
-            value = textInput,
-            onValueChange = { textInput = it },
-            label = { Text("Yahan text likho ya paste karo") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(145.dp),
-            maxLines = 6
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Speed", style = MaterialTheme.typography.labelLarge)
-            val rounded = speedPercent.roundToInt()
-            Text(if (rounded >= 0) "+$rounded%" else "$rounded%")
-        }
-        Slider(
-            value = speedPercent,
-            onValueChange = { speedPercent = it },
-            valueRange = -40f..40f
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = {
-                    scope.launch {
-                        isLoading = true
-                        statusMessage = "Voice generate ho rahi hai..."
-                        try {
-                            val file = engine.synthesize(
-                                text = textInput,
-                                voiceId = selectedVoice.id,
-                                ratePercent = speedPercent.roundToInt()
-                            )
-                            lastAudioFile = file
-                            statusMessage = "Ready! (${file.length() / 1024} KB cached)"
-                            onPlay(file)
-                        } catch (e: Exception) {
-                            statusMessage = "Error: ${e.message}"
-                        } finally {
-                            isLoading = false
-                        }
-                    }
-                },
-                enabled = !isLoading && textInput.isNotBlank(),
-                modifier = Modifier.weight(1f)
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Text("Generate & Play")
-                }
-            }
-
-            if (isPlaying) {
-                OutlinedButton(onClick = onStop) { Text("Stop") }
-            } else if (lastAudioFile != null) {
-                OutlinedButton(onClick = { lastAudioFile?.let(onPlay) }) { Text("Replay") }
-            }
-        }
-
-        if (lastAudioFile != null) {
-            OutlinedButton(
-                onClick = {
-                    lastAudioFile?.let { file ->
-                        statusMessage = runCatching {
-                            val saved = AudioExporter.saveToDownloads(context, file, "AwazAI_Neural")
-                            "Saved: $saved"
-                        }.getOrElse { "Save error: ${it.message}" }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Download MP3")
-            }
-        }
-
-        StatusCard(statusMessage)
-    }
-}
-
-@Composable
-private fun VoiceCloneTab(
-    context: Context,
-    isPlaying: Boolean,
-    onPlay: (File) -> Unit,
-    onStop: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences("awazai_prefs", Context.MODE_PRIVATE) }
-    val profileManager = remember { VoiceProfileManager(context.filesDir) }
-    val recorder = remember { WavAudioRecorder(context.cacheDir) }
-    val cloneEngine = remember { VoiceCloneEngine(context.cacheDir) }
-
-    var backend by remember {
-        val saved = prefs.getString("clone_backend", CloneBackend.HUGGINGFACE_SPACE.name)
-        mutableStateOf(
-            runCatching { CloneBackend.valueOf(saved ?: "") }
-                .getOrDefault(CloneBackend.HUGGINGFACE_SPACE)
-        )
-    }
-    var spaceUrl by remember {
-        mutableStateOf(
-            prefs.getString("hf_space_url", VoiceCatalog.spacePresets.first().url).orEmpty()
-        )
-    }
-    var hfToken by remember {
-        mutableStateOf(prefs.getString("hf_token", "").orEmpty())
-    }
-    var colabUrl by remember {
-        mutableStateOf(prefs.getString("colab_url", "").orEmpty())
-    }
-
-    var profiles by remember { mutableStateOf(profileManager.listProfiles()) }
+    var cloneBackend by remember { mutableStateOf(CloneBackend.COLAB_ULTRA) }
+    var colabUrl by remember { mutableStateOf(profileManager.getColabUrl()) }
+    var cloneLang by remember { mutableStateOf(VoiceCatalog.languages.first()) }
+    var cloneText by remember { mutableStateOf(cloneLang.sampleText) }
+    var sampleTranscript by remember { mutableStateOf("") }
+    var expressiveness by remember { mutableFloatStateOf(0.55f) }
+    var voiceSimilarity by remember { mutableFloatStateOf(0.75f) }
+    var profiles by remember { mutableStateOf(profileManager.getProfiles()) }
     var selectedProfile by remember { mutableStateOf(profiles.firstOrNull()) }
-    var newProfileName by remember { mutableStateOf("Meri Awaaz") }
-
     var isRecording by remember { mutableStateOf(false) }
-    var recordSeconds by remember { mutableIntStateOf(0) }
+    var recordingSeconds by remember { mutableIntStateOf(0) }
+    var micAmplitude by remember { mutableFloatStateOf(0f) }
+    var isCloning by remember { mutableStateOf(false) }
+    var pendingRecordFile by remember { mutableStateOf<File?>(null) }
 
-    var selectedLanguage by remember { mutableStateOf(AppLanguage.HINDI) }
-    var textInput by remember { mutableStateOf(AppLanguage.HINDI.sampleText) }
-    var refTextInput by remember { mutableStateOf("") }
-    var exaggeration by remember { mutableFloatStateOf(0.5f) }
+    var historyItems by remember { mutableStateOf(profileManager.getHistory()) }
+    var statusMessage by remember { mutableStateOf("Ready • Unlimited Neural TTS & Voice Clone Engine") }
+    var isErrorStatus by remember { mutableStateOf(false) }
 
-    var isLoading by remember { mutableStateOf(false) }
-    var statusMessage by remember {
-        mutableStateOf("Step 1: 5-10 sec awaaz record ya pick karo. Step 2: Text likho. Step 3: Clone & Play dabao.")
+    LaunchedEffect(playbackState.isPlaying) {
+        while (playbackState.isPlaying) {
+            player.refreshProgress()
+            delay(250)
+        }
     }
-    var lastClonedFile by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(isRecording) {
         if (isRecording) {
-            recordSeconds = 0
+            recordingSeconds = 0
             while (isRecording) {
                 delay(1000)
-                recordSeconds++
+                recordingSeconds++
+                if (recordingSeconds >= 25) {
+                    recorder.stopRecording()
+                    isRecording = false
+                    pendingRecordFile?.let { file ->
+                        val prof = VoiceProfile(
+                            id = UUID.randomUUID().toString(),
+                            name = "My Voice #${profiles.size + 1} (${recordingSeconds}s)",
+                            filePath = file.absolutePath
+                        )
+                        profileManager.addProfile(prof)
+                        profiles = profileManager.getProfiles()
+                        selectedProfile = prof
+                        statusMessage = "Voice sample save ho gaya (${recordingSeconds}s)!"
+                        isErrorStatus = false
+                    }
+                }
             }
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            if (isRecording) recorder.cancel()
-        }
-    }
-
-    fun startMicRecording() {
-        runCatching {
-            onStop()
-            recorder.startRecording()
-            isRecording = true
-            statusMessage = "Recording chal rahi hai... 6-10 second saaf awaaz mein bolo."
-        }.onFailure {
-            isRecording = false
-            statusMessage = "Mic error: ${it.message}"
+            recorder.stopRecording()
+            player.stop()
         }
     }
 
@@ -395,399 +220,1191 @@ private fun VoiceCloneTab(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            startMicRecording()
+            val outFile = File(profileManager.profilesDir, "rec_${System.currentTimeMillis()}.wav")
+            pendingRecordFile = outFile
+            isRecording = true
+            statusMessage = "Recording chal rahi hai... 8–15 second saaf bolein."
+            isErrorStatus = false
+            recorder.startRecording(
+                outputFile = outFile,
+                onAmplitude = { amp -> micAmplitude = amp },
+                onError = { err ->
+                    isRecording = false
+                    statusMessage = err
+                    isErrorStatus = true
+                }
+            )
         } else {
-            statusMessage = "Mic permission chahiye recording ke liye."
+            Toast.makeText(context, "Voice record karne ke liye Mic permission zaroori hai.", Toast.LENGTH_SHORT).show()
         }
     }
 
     val audioPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
-    ) { uri ->
+    ) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                val profile = profileManager.importFromUri(
-                    context.contentResolver,
-                    uri,
-                    newProfileName
-                )
-                profiles = profileManager.listProfiles()
-                selectedProfile = profile
-                statusMessage = "Voice profile saved: ${profile.name}"
-            }.onFailure {
-                statusMessage = "Import error: ${it.message}"
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val origName = queryFileName(context, uri) ?: "sample_${System.currentTimeMillis()}.wav"
+                    val ext = origName.substringAfterLast('.', "wav").lowercase()
+                    val destFile = File(profileManager.profilesDir, "import_${System.currentTimeMillis()}.$ext")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(destFile).use { output -> input.copyTo(output) }
+                    }
+                    val prof = VoiceProfile(
+                        id = UUID.randomUUID().toString(),
+                        name = origName.substringBeforeLast('.').take(24),
+                        filePath = destFile.absolutePath
+                    )
+                    profileManager.addProfile(prof)
+                    withContext(Dispatchers.Main) {
+                        profiles = profileManager.getProfiles()
+                        selectedProfile = prof
+                        statusMessage = "Audio sample load ho gaya: ${prof.name}"
+                        isErrorStatus = false
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        statusMessage = "Audio import error: ${e.message}"
+                        isErrorStatus = true
+                    }
+                }
             }
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // 1. Backend Switcher (HF Space vs Google Colab)
-        Text("Backend Engine Switch", style = MaterialTheme.typography.labelLarge)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            CloneBackend.entries.forEach { option ->
-                FilterChip(
-                    selected = backend == option,
-                    onClick = {
-                        backend = option
-                        prefs.edit().putString("clone_backend", option.name).apply()
+    Scaffold(
+        containerColor = AwazColors.PureWhite,
+        bottomBar = {
+            AnimatedVisibility(
+                visible = playbackState.currentFile != null,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = fadeOut()
+            ) {
+                FloatingAudioPlayerBar(
+                    state = playbackState,
+                    onTogglePlay = { player.togglePlayPause() },
+                    onSeek = { player.seekTo(it) },
+                    onSave = {
+                        playbackState.currentFile?.let { file ->
+                            try {
+                                val savedPath = player.saveToDeviceMusic(file, playbackState.title)
+                                Toast.makeText(context, "Saved: $savedPath", Toast.LENGTH_LONG).show()
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Save fail: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     },
-                    label = { Text(option.label) },
-                    modifier = Modifier.weight(1f)
+                    onShare = {
+                        playbackState.currentFile?.let { file ->
+                            try {
+                                player.shareAudio(file)
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Share error: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
                 )
             }
         }
-
-        // Backend config card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(AwazColors.PureWhite)
+                .statusBarsPadding()
+                .padding(bottom = innerPadding.calculateBottomPadding())
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    backend.subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            StudioHeader(historyCount = historyItems.size)
 
-                if (backend == CloneBackend.HUGGINGFACE_SPACE) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(VoiceCatalog.spacePresets) { preset ->
-                            FilterChip(
-                                selected = spaceUrl.trim().equals(preset.url, ignoreCase = true),
-                                onClick = {
-                                    spaceUrl = preset.url
-                                    prefs.edit().putString("hf_space_url", preset.url).apply()
+            SegmentedStudioTabs(
+                activeTab = activeTab,
+                onTabSelected = { activeTab = it }
+            )
+
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+                label = "studio_tab_content"
+            ) { tab ->
+                when (tab) {
+                    StudioTab.NEURAL -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            CleanCard {
+                                AnimatedSelectorTrigger(
+                                    label = "Language",
+                                    valueTitle = selectedLang.name,
+                                    valueSubtitle = selectedLang.nativeName,
+                                    icon = Icons.Rounded.Language,
+                                    badgeText = "${availableVoices.size} VOICES",
+                                    isExpanded = showLangSheet,
+                                    onClick = { showLangSheet = true }
+                                )
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                AnimatedSelectorTrigger(
+                                    label = "Voice Model",
+                                    valueTitle = selectedVoice.displayName,
+                                    valueSubtitle = "${selectedVoice.gender.label} • ${selectedVoice.style}",
+                                    icon = Icons.Rounded.RecordVoiceOver,
+                                    badgeText = if (selectedVoice.isMultilingual) "PRO HD" else selectedVoice.gender.label.uppercase(),
+                                    isExpanded = showVoiceSheet,
+                                    onClick = { showVoiceSheet = true }
+                                )
+                            }
+
+                            CleanCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "SCRIPT / TEXT",
+                                            color = AwazColors.TextSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.9.sp
+                                        )
+                                        CleanBadge("UNLIMITED", AwazColors.Emerald)
+                                    }
+                                    if (ttsText.isNotEmpty()) {
+                                        Text(
+                                            text = "Clear",
+                                            color = AwazColors.AccentPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.clickable { ttsText = "" }
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                OutlinedTextField(
+                                    value = ttsText,
+                                    onValueChange = { ttsText = it },
+                                    placeholder = {
+                                        Text(
+                                            "Yahan jitna chahe lamba text likhein ya paste karein...",
+                                            color = AwazColors.TextMuted
+                                        )
+                                    },
+                                    minLines = 4,
+                                    maxLines = 9,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = AwazColors.AccentPrimary,
+                                        unfocusedBorderColor = AwazColors.BorderLight,
+                                        focusedContainerColor = AwazColors.CanvasLight,
+                                        unfocusedContainerColor = AwazColors.CanvasLight,
+                                        focusedTextColor = AwazColors.TextPrimary,
+                                        unfocusedTextColor = AwazColors.TextPrimary
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                val chunksCount = if (ttsText.isBlank()) 0 else ttsEngine.splitIntoChunks(ttsText.trim(), 650).size
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${ttsText.length} characters",
+                                        color = AwazColors.TextMuted,
+                                        fontSize = 11.sp
+                                    )
+                                    Text(
+                                        text = if (chunksCount > 1) "Auto-Stitch: $chunksCount parts" else "Instant HD Stream",
+                                        color = AwazColors.AccentPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            CleanCard {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Tune, null, tint = AwazColors.AccentPrimary, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        "VOICE TUNING",
+                                        color = AwazColors.TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.9.sp
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                StudioSliderRow(
+                                    label = "Speed",
+                                    valueText = "${if (speedPercent >= 0) "+" else ""}${speedPercent.roundToInt()}%",
+                                    value = speedPercent,
+                                    range = -40f..60f,
+                                    onValueChange = { speedPercent = it }
+                                )
+
+                                StudioSliderRow(
+                                    label = "Pitch (Deep / Soft)",
+                                    valueText = "${if (pitchHz >= 0) "+" else ""}${pitchHz.roundToInt()} Hz",
+                                    value = pitchHz,
+                                    range = -20f..20f,
+                                    onValueChange = { pitchHz = it }
+                                )
+                            }
+
+                            PrimaryStudioButton(
+                                text = if (isGeneratingTts) "Generating HD Audio..." else "Generate & Play",
+                                loading = isGeneratingTts,
+                                leadingIcon = {
+                                    if (isGeneratingTts) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.5.dp,
+                                            color = AwazColors.AccentPrimary
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.GraphicEq, null, tint = AwazColors.PureWhite)
+                                    }
                                 },
-                                label = { Text(preset.label) }
+                                onClick = {
+                                    if (ttsText.isBlank()) {
+                                        statusMessage = "Pehle kuch text likhein!"
+                                        isErrorStatus = true
+                                        return@PrimaryStudioButton
+                                    }
+                                    isGeneratingTts = true
+                                    isErrorStatus = false
+                                    statusMessage = "Connecting to Neural Engine..."
+                                    scope.launch {
+                                        try {
+                                            val outFile = File(
+                                                profileManager.historyDir,
+                                                "tts_${System.currentTimeMillis()}.mp3"
+                                            )
+                                            ttsEngine.synthesizeUnlimited(
+                                                text = ttsText,
+                                                voice = selectedVoice,
+                                                ratePercent = speedPercent.roundToInt(),
+                                                pitchHz = pitchHz.roundToInt(),
+                                                outputFile = outFile,
+                                                onProgress = { msg ->
+                                                    scope.launch(Dispatchers.Main) {
+                                                        statusMessage = msg
+                                                    }
+                                                }
+                                            )
+                                            val item = GeneratedAudioItem(
+                                                id = UUID.randomUUID().toString(),
+                                                title = ttsText.trim().take(42),
+                                                voiceLabel = "${selectedVoice.displayName} (${selectedLang.name})",
+                                                filePath = outFile.absolutePath,
+                                                isClone = false
+                                            )
+                                            profileManager.addHistory(item)
+                                            historyItems = profileManager.getHistory()
+                                            player.playFile(outFile, item.title, item.voiceLabel)
+                                            statusMessage = "Audio ready! Niche player se Save ya Share kar sakte hain."
+                                            isErrorStatus = false
+                                        } catch (e: Exception) {
+                                            statusMessage = e.message ?: "Audio generate nahi hua. Dobara try karein."
+                                            isErrorStatus = true
+                                        } finally {
+                                            isGeneratingTts = false
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
 
-                    OutlinedTextField(
-                        value = spaceUrl,
-                        onValueChange = {
-                            spaceUrl = it
-                            prefs.edit().putString("hf_space_url", it).apply()
-                        },
-                        label = { Text("Hugging Face Space URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    StudioTab.CLONE -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            CleanCard(highlightAccent = true) {
+                                AnimatedSelectorTrigger(
+                                    label = "Clone AI Model",
+                                    valueTitle = cloneBackend.title,
+                                    valueSubtitle = cloneBackend.subtitle,
+                                    icon = Icons.Rounded.Memory,
+                                    badgeText = cloneBackend.badge,
+                                    isExpanded = showCloneModelSheet,
+                                    onClick = { showCloneModelSheet = true }
+                                )
 
-                    OutlinedTextField(
-                        value = hfToken,
-                        onValueChange = {
-                            hfToken = it
-                            prefs.edit().putString("hf_token", it).apply()
-                        },
-                        label = { Text("HF Token (Optional — zyada free quota ke liye)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = colabUrl,
-                        onValueChange = {
-                            colabUrl = it
-                            prefs.edit().putString("colab_url", it).apply()
-                        },
-                        label = { Text("Colab Tunnel URL (https://xxxx.trycloudflare.com)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "ZIP mein mila AwazAI_Colab_Server.ipynb Colab par chalao",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    statusMessage = "Colab server check ho raha hai..."
-                                    statusMessage = runCatching {
-                                        cloneEngine.testColabServer(colabUrl)
-                                    }.getOrElse { "Connection fail: ${it.message}" }
+                                AnimatedVisibility(
+                                    visible = cloneBackend == CloneBackend.COLAB_ULTRA,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut()
+                                ) {
+                                    Column(modifier = Modifier.padding(top = 14.dp)) {
+                                        Text(
+                                            "COLAB CLOUDFLARE URL (UNLIMITED & REALISTIC)",
+                                            color = AwazColors.AccentPrimary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.7.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        OutlinedTextField(
+                                            value = colabUrl,
+                                            onValueChange = {
+                                                colabUrl = it
+                                                profileManager.saveColabUrl(it)
+                                            },
+                                            placeholder = {
+                                                Text("https://xxxx.trycloudflare.com", color = AwazColors.TextMuted, fontSize = 13.sp)
+                                            },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = AwazColors.AccentPrimary,
+                                                unfocusedBorderColor = AwazColors.BorderLight,
+                                                focusedContainerColor = AwazColors.CanvasLight,
+                                                unfocusedContainerColor = AwazColors.CanvasLight,
+                                                focusedTextColor = AwazColors.TextPrimary,
+                                                unfocusedTextColor = AwazColors.TextPrimary
+                                            ),
+                                            trailingIcon = {
+                                                IconButton(onClick = {
+                                                    scope.launch {
+                                                        try {
+                                                            statusMessage = "Colab server check ho raha hai..."
+                                                            isErrorStatus = false
+                                                            val ok = cloneEngine.testColabServer(colabUrl)
+                                                            statusMessage = ok
+                                                            Toast.makeText(context, ok, Toast.LENGTH_SHORT).show()
+                                                        } catch (e: Exception) {
+                                                            statusMessage = "Colab test fail: ${e.message}"
+                                                            isErrorStatus = true
+                                                        }
+                                                    }
+                                                }) {
+                                                    Icon(Icons.Rounded.CloudDone, "Test", tint = AwazColors.Emerald)
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
                                 }
-                            },
-                            enabled = colabUrl.isNotBlank() && !isLoading
-                        ) {
-                            Text("Test")
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                AnimatedSelectorTrigger(
+                                    label = "Target Language",
+                                    valueTitle = cloneLang.name,
+                                    valueSubtitle = cloneLang.nativeName,
+                                    icon = Icons.Rounded.Language,
+                                    isExpanded = showCloneLangSheet,
+                                    onClick = { showCloneLangSheet = true }
+                                )
+                            }
+
+                            CleanCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "REFERENCE VOICE (8–15 SEC CLEAR AUDIO)",
+                                        color = AwazColors.TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.8.sp
+                                    )
+                                    if (isRecording) {
+                                        CleanBadge("REC ${recordingSeconds}s", AwazColors.RoseError)
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        onClick = {
+                                            if (isRecording) {
+                                                recorder.stopRecording()
+                                                isRecording = false
+                                                pendingRecordFile?.let { file ->
+                                                    if (file.exists() && file.length() > 4000) {
+                                                        val prof = VoiceProfile(
+                                                            id = UUID.randomUUID().toString(),
+                                                            name = "My Voice #${profiles.size + 1} (${recordingSeconds}s)",
+                                                            filePath = file.absolutePath
+                                                        )
+                                                        profileManager.addProfile(prof)
+                                                        profiles = profileManager.getProfiles()
+                                                        selectedProfile = prof
+                                                        statusMessage = "Voice sample save ho gaya (${recordingSeconds}s)!"
+                                                        isErrorStatus = false
+                                                    }
+                                                }
+                                            } else {
+                                                val hasPerm = ContextCompat.checkSelfPermission(
+                                                    context,
+                                                    Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                                if (hasPerm) {
+                                                    val outFile = File(
+                                                        profileManager.profilesDir,
+                                                        "rec_${System.currentTimeMillis()}.wav"
+                                                    )
+                                                    pendingRecordFile = outFile
+                                                    isRecording = true
+                                                    statusMessage = "Shant jagah par 8–15 second saaf bolein..."
+                                                    isErrorStatus = false
+                                                    recorder.startRecording(
+                                                        outputFile = outFile,
+                                                        onAmplitude = { micAmplitude = it },
+                                                        onError = { err ->
+                                                            isRecording = false
+                                                            statusMessage = err
+                                                            isErrorStatus = true
+                                                        }
+                                                    )
+                                                } else {
+                                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isRecording) AwazColors.RoseSoft else AwazColors.AccentSoft,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isRecording) AwazColors.RoseError else AwazColors.AccentBorder
+                                        )
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                                contentDescription = null,
+                                                tint = if (isRecording) AwazColors.RoseError else AwazColors.AccentPrimary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = if (isRecording) "Stop (${recordingSeconds}s)" else "Record Mic",
+                                                color = if (isRecording) AwazColors.RoseError else AwazColors.AccentPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        onClick = { audioPickerLauncher.launch("audio/*") },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = AwazColors.CanvasLight,
+                                        border = BorderStroke(1.dp, AwazColors.BorderLight)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.FolderOpen,
+                                                null,
+                                                tint = AwazColors.TextPrimary,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                "Upload Audio",
+                                                color = AwazColors.TextPrimary,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = isRecording) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 12.dp)
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(AwazColors.SurfaceMuted)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(micAmplitude.coerceIn(0.05f, 1f))
+                                                .height(8.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(AwazColors.PrimaryGradient)
+                                        )
+                                    }
+                                }
+
+                                if (profiles.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        profiles.take(4).forEach { prof ->
+                                            val isSel = selectedProfile?.id == prof.id
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(
+                                                        if (isSel) AwazColors.AccentSoft
+                                                        else AwazColors.CanvasLight
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        if (isSel) AwazColors.AccentPrimary else AwazColors.BorderLight,
+                                                        RoundedCornerShape(14.dp)
+                                                    )
+                                                    .clickable { selectedProfile = prof }
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    if (isSel) Icons.Rounded.CheckCircle else Icons.Rounded.Mic,
+                                                    null,
+                                                    tint = if (isSel) AwazColors.AccentPrimary else AwazColors.TextMuted,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Text(
+                                                    prof.name,
+                                                    color = AwazColors.TextPrimary,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                IconButton(
+                                                    onClick = {
+                                                        player.playFile(File(prof.filePath), prof.name, "Reference Voice")
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.PlayArrow, "Preview", tint = AwazColors.AccentPrimary, modifier = Modifier.size(18.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        profileManager.deleteProfile(prof.id)
+                                                        profiles = profileManager.getProfiles()
+                                                        if (selectedProfile?.id == prof.id) {
+                                                            selectedProfile = profiles.firstOrNull()
+                                                        }
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Delete, "Delete", tint = AwazColors.TextMuted, modifier = Modifier.size(17.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        "Tip: Shant kamre mein 8–15 second clear awaaz record ya upload karein — jitna saaf sample hoga, utna hi realistic clone banega.",
+                                        color = AwazColors.TextMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+
+                            CleanCard {
+                                Text(
+                                    "CLONED AWAAZ KA TEXT",
+                                    color = AwazColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.9.sp
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = cloneText,
+                                    onValueChange = { cloneText = it },
+                                    placeholder = { Text("Cloned awaaz mein kya bulwana hai?", color = AwazColors.TextMuted) },
+                                    minLines = 3,
+                                    maxLines = 8,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = AwazColors.AccentPrimary,
+                                        unfocusedBorderColor = AwazColors.BorderLight,
+                                        focusedContainerColor = AwazColors.CanvasLight,
+                                        unfocusedContainerColor = AwazColors.CanvasLight,
+                                        focusedTextColor = AwazColors.TextPrimary,
+                                        unfocusedTextColor = AwazColors.TextPrimary
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                AnimatedVisibility(visible = cloneBackend == CloneBackend.HF_INDICF5) {
+                                    OutlinedTextField(
+                                        value = sampleTranscript,
+                                        onValueChange = { sampleTranscript = it },
+                                        placeholder = {
+                                            Text("Reference audio mein kya bola gaya hai (IndicF5 ke liye)", color = AwazColors.TextMuted, fontSize = 13.sp)
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = AwazColors.AccentPrimary,
+                                            unfocusedBorderColor = AwazColors.BorderLight,
+                                            focusedContainerColor = AwazColors.CanvasLight,
+                                            unfocusedContainerColor = AwazColors.CanvasLight
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                StudioSliderRow(
+                                    label = "Exact Voice Match (Similarity)",
+                                    valueText = "${(voiceSimilarity * 100).roundToInt()}%",
+                                    value = voiceSimilarity,
+                                    range = 0.1f..1.0f,
+                                    onValueChange = { voiceSimilarity = it }
+                                )
+
+                                StudioSliderRow(
+                                    label = "Emotion / Expressiveness",
+                                    valueText = "${(expressiveness * 100).roundToInt()}%",
+                                    value = expressiveness,
+                                    range = 0.1f..1.0f,
+                                    onValueChange = { expressiveness = it }
+                                )
+                            }
+
+                            PrimaryStudioButton(
+                                text = if (isCloning) "Cloning Realistic Voice..." else "Clone & Play Voice",
+                                loading = isCloning,
+                                leadingIcon = {
+                                    if (isCloning) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.5.dp,
+                                            color = AwazColors.AccentPrimary
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.AutoAwesome, null, tint = AwazColors.PureWhite)
+                                    }
+                                },
+                                onClick = {
+                                    val refProf = selectedProfile
+                                    if (refProf == null) {
+                                        statusMessage = "Pehle apni awaaz record ya upload karein!"
+                                        isErrorStatus = true
+                                        return@PrimaryStudioButton
+                                    }
+                                    isCloning = true
+                                    isErrorStatus = false
+                                    statusMessage = "Voice cloning shuru ho rahi hai..."
+                                    scope.launch {
+                                        try {
+                                            val outFile = File(
+                                                profileManager.historyDir,
+                                                "clone_${System.currentTimeMillis()}.wav"
+                                            )
+                                            cloneEngine.cloneVoice(
+                                                backend = cloneBackend,
+                                                customUrl = if (cloneBackend == CloneBackend.COLAB_ULTRA) colabUrl else "",
+                                                referenceAudio = File(refProf.filePath),
+                                                text = cloneText,
+                                                languageCode = cloneLang.cloneLangCode,
+                                                sampleTranscript = sampleTranscript,
+                                                expressiveness = expressiveness,
+                                                voiceSimilarity = voiceSimilarity,
+                                                outputFile = outFile,
+                                                onProgress = { msg ->
+                                                    scope.launch(Dispatchers.Main) {
+                                                        statusMessage = msg
+                                                    }
+                                                }
+                                            )
+                                            val item = GeneratedAudioItem(
+                                                id = UUID.randomUUID().toString(),
+                                                title = cloneText.trim().take(42),
+                                                voiceLabel = "Clone • ${refProf.name}",
+                                                filePath = outFile.absolutePath,
+                                                isClone = true
+                                            )
+                                            profileManager.addHistory(item)
+                                            historyItems = profileManager.getHistory()
+                                            player.playFile(outFile, item.title, item.voiceLabel)
+                                            statusMessage = "Realistic cloned voice ready! Niche se Save ya Share karein."
+                                            isErrorStatus = false
+                                        } catch (e: Exception) {
+                                            statusMessage = e.message ?: "Voice cloning fail ho gayi."
+                                            isErrorStatus = true
+                                        } finally {
+                                            isCloning = false
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    StudioTab.HISTORY -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (historyItems.isEmpty()) {
+                                CleanCard {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.History,
+                                            null,
+                                            tint = AwazColors.AccentPrimary.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(44.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text("Abhi koi saved audio nahi hai", fontWeight = FontWeight.Bold, color = AwazColors.TextPrimary)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            "Jo bhi voice aap generate karenge wo yahan automatically save ho jayegi.",
+                                            color = AwazColors.TextSecondary,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            } else {
+                                historyItems.forEach { item ->
+                                    val isCurrent = playbackState.currentFile?.absolutePath == item.filePath
+                                    CleanCard(highlightAccent = isCurrent, cornerRadius = 18.dp) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (isCurrent) AwazColors.AccentPrimary else AwazColors.AccentSoft
+                                                    )
+                                                    .clickable {
+                                                        if (isCurrent) {
+                                                            player.togglePlayPause()
+                                                        } else {
+                                                            player.playFile(File(item.filePath), item.title, item.voiceLabel)
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isCurrent && playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Play",
+                                                    tint = if (isCurrent) AwazColors.PureWhite else AwazColors.AccentPrimary
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        item.title,
+                                                        color = AwazColors.TextPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (item.isClone) {
+                                                        CleanBadge("CLONE", AwazColors.Emerald)
+                                                    }
+                                                }
+                                                Text(item.voiceLabel, color = AwazColors.TextSecondary, fontSize = 12.sp)
+                                            }
+                                            IconButton(onClick = {
+                                                try {
+                                                    val saved = player.saveToDeviceMusic(File(item.filePath), item.title)
+                                                    Toast.makeText(context, "Saved: $saved", Toast.LENGTH_SHORT).show()
+                                                } catch (e: Exception) {
+                                                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }) {
+                                                Icon(Icons.Rounded.Download, "Save", tint = AwazColors.AccentPrimary, modifier = Modifier.size(20.dp))
+                                            }
+                                            IconButton(onClick = {
+                                                profileManager.deleteHistoryItem(item.id)
+                                                historyItems = profileManager.getHistory()
+                                            }) {
+                                                Icon(Icons.Rounded.Delete, "Delete", tint = AwazColors.TextMuted, modifier = Modifier.size(19.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
+
+            StatusConsoleCard(message = statusMessage, isError = isErrorStatus)
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
+    }
 
-        HorizontalDivider()
-
-        // 2. Voice Profile Recorder & Picker
-        Text("Voice Sample (5–10 sec)", style = MaterialTheme.typography.labelLarge)
-
-        OutlinedTextField(
-            value = newProfileName,
-            onValueChange = { newProfileName = it },
-            label = { Text("Voice Profile ka naam (jaise: Meri Awaaz)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+    if (showLangSheet) {
+        LanguageSelectorSheet(
+            languages = VoiceCatalog.languages,
+            selected = selectedLang,
+            onSelect = { newLang ->
+                selectedLang = newLang
+                val newList = VoiceCatalog.voicesForLanguage(newLang.code)
+                availableVoices = newList
+                selectedVoice = newList.first()
+                if (ttsText.isBlank() || VoiceCatalog.languages.any { it.sampleText == ttsText }) {
+                    ttsText = newLang.sampleText
+                }
+            },
+            onDismiss = { showLangSheet = false }
         )
+    }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (!isRecording) {
-                Button(
-                    onClick = {
-                        val hasPerm = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (hasPerm) {
-                            startMicRecording()
-                        } else {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Mic Record")
-                }
-            } else {
-                Button(
-                    onClick = {
-                        runCatching {
-                            val target = profileManager.targetWavFile(newProfileName)
-                            val savedFile = recorder.stopAndSaveWav(target)
-                            isRecording = false
-                            profiles = profileManager.listProfiles()
-                            selectedProfile = profiles.firstOrNull { it.file.absolutePath == savedFile.absolutePath }
-                                ?: profiles.firstOrNull()
-                            statusMessage = "Saved '${selectedProfile?.name}' (${recordSeconds}s WAV)"
-                        }.onFailure {
-                            isRecording = false
-                            statusMessage = "Recording error: ${it.message}"
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Stop (${recordSeconds}s)")
-                }
-            }
+    if (showVoiceSheet) {
+        VoiceSelectorSheet(
+            voices = availableVoices,
+            selected = selectedVoice,
+            languageName = selectedLang.name,
+            onSelect = { selectedVoice = it },
+            onDismiss = { showVoiceSheet = false }
+        )
+    }
 
-            OutlinedButton(
-                onClick = { audioPickerLauncher.launch("audio/*") },
-                enabled = !isRecording,
-                modifier = Modifier.weight(1f)
+    if (showCloneModelSheet) {
+        CloneModelSelectorSheet(
+            selected = cloneBackend,
+            onSelect = { cloneBackend = it },
+            onDismiss = { showCloneModelSheet = false }
+        )
+    }
+
+    if (showCloneLangSheet) {
+        LanguageSelectorSheet(
+            languages = VoiceCatalog.languages,
+            selected = cloneLang,
+            onSelect = { newLang ->
+                cloneLang = newLang
+                if (cloneText.isBlank() || VoiceCatalog.languages.any { it.sampleText == cloneText }) {
+                    cloneText = newLang.sampleText
+                }
+            },
+            onDismiss = { showCloneLangSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun StudioHeader(historyCount: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(
+                modifier = Modifier.size(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 3.dp,
+                color = Color.Transparent
             ) {
-                Text("Audio Pick Karo")
-            }
-        }
-
-        // Saved Voice Profiles list
-        if (profiles.isNotEmpty()) {
-            Text("Saved Voice Profiles", style = MaterialTheme.typography.labelMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(profiles) { profile ->
-                    FilterChip(
-                        selected = selectedProfile?.file?.absolutePath == profile.file.absolutePath,
-                        onClick = { selectedProfile = profile },
-                        label = { Text(profile.name) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AwazColors.BrandIconGradient),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = AwazColors.PureWhite,
+                        modifier = Modifier.size(27.dp)
                     )
                 }
             }
-            selectedProfile?.let { current ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TextButton(onClick = { onPlay(current.file) }) {
-                        Text("Sample Suno")
-                    }
-                    TextButton(
-                        onClick = {
-                            onStop()
-                            profileManager.deleteProfile(current)
-                            profiles = profileManager.listProfiles()
-                            selectedProfile = profiles.firstOrNull()
-                            statusMessage = "Profile delete ho gayi."
-                        }
-                    ) {
-                        Text("Delete", color = Color(0xFFEF5350))
-                    }
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(
+                        text = "AwazAI",
+                        color = AwazColors.TextPrimary,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.3).sp
+                    )
+                    CleanBadge("STUDIO")
                 }
-            }
-        }
-
-        HorizontalDivider()
-
-        // 3. Language & Text to Clone
-        Text("Language & Text", style = MaterialTheme.typography.labelLarge)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(AppLanguage.entries) { lang ->
-                FilterChip(
-                    selected = selectedLanguage == lang,
-                    onClick = {
-                        selectedLanguage = lang
-                        textInput = lang.sampleText
-                    },
-                    label = { Text(lang.label) }
+                Text(
+                    text = "Neural Voice & Cloning Studio",
+                    color = AwazColors.TextSecondary,
+                    fontSize = 12.sp
                 )
             }
         }
-
-        OutlinedTextField(
-            value = textInput,
-            onValueChange = { textInput = it },
-            label = { Text("Cloned awaaz mein kya bulwana hai?") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(130.dp),
-            maxLines = 5
-        )
-
-        if (backend == CloneBackend.HUGGINGFACE_SPACE && spaceUrl.contains("indicf5", ignoreCase = true)) {
-            OutlinedTextField(
-                value = refTextInput,
-                onValueChange = { refTextInput = it },
-                label = { Text("Sample Audio mein kya bola gaya hai (IndicF5 ke liye)") },
-                modifier = Modifier.fillMaxWidth(),
-                maxLines = 3
-            )
+        Surface(
+            color = AwazColors.CanvasLight,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, AwazColors.BorderLight)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(Icons.Rounded.Bolt, null, tint = AwazColors.Emerald, modifier = Modifier.size(14.dp))
+                Text("$historyCount Saved", color = AwazColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
         }
+    }
+}
 
+@Composable
+private fun SegmentedStudioTabs(
+    activeTab: StudioTab,
+    onTabSelected: (StudioTab) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(AwazColors.SurfaceMuted)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        StudioTab.entries.forEach { tab ->
+            val selected = tab == activeTab
+            val txt by animateColorAsState(
+                if (selected) AwazColors.AccentPrimary else AwazColors.TextSecondary,
+                animationSpec = tween(200),
+                label = "tab_txt"
+            )
+            Surface(
+                onClick = { onTabSelected(tab) },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) AwazColors.PureWhite else Color.Transparent,
+                shadowElevation = if (selected) 2.dp else 0.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = tab.title,
+                        color = txt,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Voice Emotion / Expressiveness", style = MaterialTheme.typography.labelLarge)
-            Text("${(exaggeration * 100).roundToInt()}%")
+            Text(label, color = AwazColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            CleanBadge(valueText)
         }
         Slider(
-            value = exaggeration,
-            onValueChange = { exaggeration = it },
-            valueRange = 0.2f..1.0f
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = AwazColors.AccentPrimary,
+                activeTrackColor = AwazColors.AccentPrimary,
+                inactiveTrackColor = AwazColors.BorderLight
+            )
         )
-
-        // Generate & Play Clone
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = {
-                    val refProfile = selectedProfile
-                    if (refProfile == null) {
-                        statusMessage = "Pehle koi voice sample record ya pick karo."
-                        return@Button
-                    }
-                    scope.launch {
-                        isLoading = true
-                        statusMessage = if (backend == CloneBackend.COLAB_SERVER) {
-                            "Google Colab GPU par voice clone ho rahi hai..."
-                        } else {
-                            "Hugging Face Space par voice clone ho rahi hai (15-45s lag sakte hain)..."
-                        }
-                        try {
-                            val outFile = if (backend == CloneBackend.COLAB_SERVER) {
-                                cloneEngine.cloneViaColab(
-                                    serverUrl = colabUrl,
-                                    referenceAudio = refProfile.file,
-                                    text = textInput,
-                                    languageCode = selectedLanguage.cloneLangCode,
-                                    exaggeration = exaggeration
-                                )
-                            } else {
-                                cloneEngine.cloneViaHuggingFaceSpace(
-                                    spaceUrl = spaceUrl,
-                                    hfToken = hfToken,
-                                    referenceAudio = refProfile.file,
-                                    text = textInput,
-                                    referenceText = refTextInput,
-                                    languageCode = selectedLanguage.cloneLangCode,
-                                    exaggeration = exaggeration
-                                )
-                            }
-                            lastClonedFile = outFile
-                            statusMessage = "Clone Ready! (${outFile.length() / 1024} KB)"
-                            onPlay(outFile)
-                        } catch (e: Exception) {
-                            statusMessage = "Error: ${e.message}"
-                        } finally {
-                            isLoading = false
-                        }
-                    }
-                },
-                enabled = !isLoading && !isRecording && textInput.isNotBlank() && selectedProfile != null,
-                modifier = Modifier.weight(1f)
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Text("Clone & Play")
-                }
-            }
-
-            if (isPlaying) {
-                OutlinedButton(onClick = onStop) { Text("Stop") }
-            } else if (lastClonedFile != null) {
-                OutlinedButton(onClick = { lastClonedFile?.let(onPlay) }) { Text("Replay") }
-            }
-        }
-
-        if (lastClonedFile != null) {
-            OutlinedButton(
-                onClick = {
-                    lastClonedFile?.let { file ->
-                        statusMessage = runCatching {
-                            val saved = AudioExporter.saveToDownloads(context, file, "AwazAI_Clone")
-                            "Saved: $saved"
-                        }.getOrElse { "Save error: ${it.message}" }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Download Cloned Audio")
-            }
-        }
-
-        StatusCard(statusMessage)
     }
 }
 
 @Composable
-private fun StatusCard(message: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+private fun StatusConsoleCard(message: String, isError: Boolean) {
+    val accent = if (isError) AwazColors.RoseError else AwazColors.Emerald
+    val bg = if (isError) AwazColors.RoseSoft else AwazColors.EmeraldSoft
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                "Status",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(message, style = MaterialTheme.typography.bodyMedium)
+        Icon(
+            imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(19.dp)
+        )
+        Text(
+            text = message,
+            color = AwazColors.TextPrimary,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp
+        )
+    }
+}
+
+@Composable
+private fun FloatingAudioPlayerBar(
+    state: PlaybackState,
+    onTogglePlay: () -> Unit,
+    onSeek: (Int) -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = AwazColors.PureWhite,
+        shadowElevation = 10.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        border = BorderStroke(1.dp, AwazColors.BorderLight)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(AwazColors.PrimaryGradient)
+                        .clickable(onClick = onTogglePlay),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Play/Pause",
+                        tint = AwazColors.PureWhite,
+                        modifier = Modifier.size(25.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.title.ifBlank { "Generated Audio" },
+                        color = AwazColors.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = state.subtitle,
+                        color = AwazColors.AccentPrimary,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                AnimatedWaveBars(isPlaying = state.isPlaying)
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                IconButton(onClick = onSave) {
+                    Icon(Icons.Rounded.Download, "Save to Phone", tint = AwazColors.AccentPrimary)
+                }
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Rounded.Share, "Share", tint = AwazColors.TextSecondary)
+                }
+            }
+
+            val dur = state.durationMs.coerceAtLeast(1)
+            val pos = state.positionMs.coerceIn(0, dur)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(formatTime(pos), color = AwazColors.TextMuted, fontSize = 10.sp)
+                Slider(
+                    value = pos.toFloat(),
+                    onValueChange = { onSeek(it.roundToInt()) },
+                    valueRange = 0f..dur.toFloat(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp)
+                        .height(28.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = AwazColors.AccentPrimary,
+                        activeTrackColor = AwazColors.AccentPrimary,
+                        inactiveTrackColor = AwazColors.BorderLight
+                    )
+                )
+                Text(formatTime(dur), color = AwazColors.TextMuted, fontSize = 10.sp)
+            }
         }
     }
+}
+
+private fun formatTime(ms: Int): String {
+    val totalSec = ms / 1000
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "%02d:%02d".format(min, sec)
+}
+
+private fun queryFileName(context: android.content.Context, uri: Uri): String? {
+    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (nameIdx >= 0 && cursor.moveToFirst()) {
+            return cursor.getString(nameIdx)
+        }
+    }
+    return null
 }

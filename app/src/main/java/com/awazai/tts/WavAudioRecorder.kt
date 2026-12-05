@@ -5,140 +5,149 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicBoolean
+import java.io.RandomAccessFile
+import kotlin.concurrent.thread
+import kotlin.math.abs
 
-class WavAudioRecorder(private val tempDir: File) {
+class WavAudioRecorder {
 
     companion object {
-        private const val SAMPLE_RATE = 16000
-        private const val CHANNELS = 1
-        private const val BITS_PER_SAMPLE = 16
+        private const val SAMPLE_RATE = 24000
+        private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
+        private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
     }
 
-    private val isRecording = AtomicBoolean(false)
     private var audioRecord: AudioRecord? = null
+    @Volatile
+    private var isRecording = false
     private var recordThread: Thread? = null
-    private var rawPcmFile: File? = null
 
     @SuppressLint("MissingPermission")
-    fun startRecording() {
-        if (isRecording.get()) return
+    fun startRecording(
+        outputFile: File,
+        onAmplitude: (Float) -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        stopRecording()
+        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+        val bufferSize = (if (minBuf > 0) minBuf else 4096) * 2
 
-        val minBuf = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        val bufferSize = maxOf(minBuf, 4096)
-
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            bufferSize
-        )
+        val recorder = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                CHANNEL_CONFIG,
+                AUDIO_FORMAT,
+                bufferSize
+            )
+        } catch (e: Exception) {
+            onError("Mic open nahi hua: ${e.message}")
+            return
+        }
 
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
-            throw IllegalStateException("Microphone initialize nahi ho paya.")
+            onError("Microphone initialize nahi ho paya.")
+            return
         }
 
-        val pcmFile = File(tempDir, "rec_${System.currentTimeMillis()}.pcm")
-        rawPcmFile = pcmFile
         audioRecord = recorder
-        isRecording.set(true)
-        recorder.startRecording()
+        isRecording = true
+        outputFile.parentFile?.mkdirs()
 
-        recordThread = Thread {
-            val buffer = ByteArray(bufferSize)
-            FileOutputStream(pcmFile).use { fos ->
-                while (isRecording.get()) {
-                    val read = recorder.read(buffer, 0, buffer.size)
-                    if (read > 0) {
-                        fos.write(buffer, 0, read)
+        recordThread = thread(start = true, name = "AwazWavRecorder") {
+            var totalAudioBytes = 0L
+            try {
+                FileOutputStream(outputFile).use { fos ->
+                    fos.write(ByteArray(44))
+                    recorder.startRecording()
+                    val buffer = ByteArray(bufferSize)
+                    while (isRecording) {
+                        val read = recorder.read(buffer, 0, buffer.size)
+                        if (read > 0) {
+                            fos.write(buffer, 0, read)
+                            totalAudioBytes += read
+
+                            var maxAmp = 0
+                            var i = 0
+                            while (i + 1 < read) {
+                                val sample = (buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)
+                                val signed = sample.toShort().toInt()
+                                val a = abs(signed)
+                                if (a > maxAmp) maxAmp = a
+                                i += 2
+                            }
+                            onAmplitude((maxAmp / 22000f).coerceIn(0f, 1f))
+                        }
                     }
                 }
-            }
-        }.apply { start() }
-    }
-
-    fun stopAndSaveWav(outputFile: File): File {
-        isRecording.set(false)
-        try {
-            recordThread?.join(1500)
-        } catch (_: InterruptedException) {
-        }
-
-        audioRecord?.let {
-            try {
-                if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                    it.stop()
+                writeWavHeader(outputFile, totalAudioBytes, SAMPLE_RATE, 1, 16)
+            } catch (e: Exception) {
+                onError("Recording error: ${e.message}")
+            } finally {
+                try {
+                    recorder.stop()
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
+                try {
+                    recorder.release()
+                } catch (_: Exception) {
+                }
+                audioRecord = null
             }
-            it.release()
         }
-        audioRecord = null
+    }
+
+    fun stopRecording() {
+        isRecording = false
+        try {
+            recordThread?.join(1200)
+        } catch (_: Exception) {
+        }
         recordThread = null
-
-        val pcm = rawPcmFile ?: throw IllegalStateException("Recording data nahi mila.")
-        rawPcmFile = null
-
-        if (!pcm.exists() || pcm.length() < 3200) {
-            pcm.delete()
-            throw IllegalStateException("Recording bahut chhoti hai — kam se kam 5 second bolo.")
-        }
-
-        writeWavFile(pcm, outputFile)
-        pcm.delete()
-        return outputFile
     }
 
-    fun cancel() {
-        isRecording.set(false)
-        audioRecord?.let {
-            try {
-                it.stop()
-            } catch (_: Exception) {
-            }
-            it.release()
-        }
-        audioRecord = null
-        rawPcmFile?.delete()
-        rawPcmFile = null
-    }
+    private fun writeWavHeader(
+        file: File,
+        totalAudioLen: Long,
+        sampleRate: Int,
+        channels: Int,
+        bitsPerSample: Int
+    ) {
+        val totalDataLen = totalAudioLen + 36
+        val byteRate = sampleRate * channels * bitsPerSample / 8
+        val header = ByteArray(44)
 
-    private fun writeWavFile(pcmFile: File, wavFile: File) {
-        val pcmLen = pcmFile.length().toInt()
-        val byteRate = SAMPLE_RATE * CHANNELS * (BITS_PER_SAMPLE / 8)
-        val blockAlign = (CHANNELS * (BITS_PER_SAMPLE / 8)).toShort()
+        header[0] = 'R'.code.toByte(); header[1] = 'I'.code.toByte(); header[2] = 'F'.code.toByte(); header[3] = 'F'.code.toByte()
+        header[4] = (totalDataLen and 0xff).toByte()
+        header[5] = ((totalDataLen shr 8) and 0xff).toByte()
+        header[6] = ((totalDataLen shr 16) and 0xff).toByte()
+        header[7] = ((totalDataLen shr 24) and 0xff).toByte()
+        header[8] = 'W'.code.toByte(); header[9] = 'A'.code.toByte(); header[10] = 'V'.code.toByte(); header[11] = 'E'.code.toByte()
+        header[12] = 'f'.code.toByte(); header[13] = 'm'.code.toByte(); header[14] = 't'.code.toByte(); header[15] = ' '.code.toByte()
+        header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0
+        header[20] = 1; header[21] = 0
+        header[22] = channels.toByte(); header[23] = 0
+        header[24] = (sampleRate and 0xff).toByte()
+        header[25] = ((sampleRate shr 8) and 0xff).toByte()
+        header[26] = ((sampleRate shr 16) and 0xff).toByte()
+        header[27] = ((sampleRate shr 24) and 0xff).toByte()
+        header[28] = (byteRate and 0xff).toByte()
+        header[29] = ((byteRate shr 8) and 0xff).toByte()
+        header[30] = ((byteRate shr 16) and 0xff).toByte()
+        header[31] = ((byteRate shr 24) and 0xff).toByte()
+        header[32] = (channels * bitsPerSample / 8).toByte(); header[33] = 0
+        header[34] = bitsPerSample.toByte(); header[35] = 0
+        header[36] = 'd'.code.toByte(); header[37] = 'a'.code.toByte(); header[38] = 't'.code.toByte(); header[39] = 'a'.code.toByte()
+        header[40] = (totalAudioLen and 0xff).toByte()
+        header[41] = ((totalAudioLen shr 8) and 0xff).toByte()
+        header[42] = ((totalAudioLen shr 16) and 0xff).toByte()
+        header[43] = ((totalAudioLen shr 24) and 0xff).toByte()
 
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray(Charsets.US_ASCII))
-            putInt(36 + pcmLen)
-            put("WAVE".toByteArray(Charsets.US_ASCII))
-            put("fmt ".toByteArray(Charsets.US_ASCII))
-            putInt(16)
-            putShort(1)
-            putShort(CHANNELS.toShort())
-            putInt(SAMPLE_RATE)
-            putInt(byteRate)
-            putShort(blockAlign)
-            putShort(BITS_PER_SAMPLE.toShort())
-            put("data".toByteArray(Charsets.US_ASCII))
-            putInt(pcmLen)
-        }
-
-        FileOutputStream(wavFile).use { fos ->
-            fos.write(header.array())
-            FileInputStream(pcmFile).use { fis ->
-                fis.copyTo(fos)
-            }
+        RandomAccessFile(file, "rw").use { raf ->
+            raf.seek(0)
+            raf.write(header)
         }
     }
 }

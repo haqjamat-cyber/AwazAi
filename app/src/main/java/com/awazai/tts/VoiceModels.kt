@@ -1,86 +1,263 @@
 package com.awazai.tts
 
-import java.io.File
-
-enum class AppLanguage(
-    val label: String,
-    val sampleText: String,
-    val cloneLangCode: String
-) {
-    HINDI("Hindi", "नमस्ते! यह एक फ्री और रियलिस्टिक एआई आवाज़ है।", "hi"),
-    URDU("Urdu", "السلام علیکم! یہ ایک مفت اور قدرتی اے آئی آواز ہے۔", "ar"),
-    BENGALI("Bengali", "নমস্কার! এটি একটি বিনামূল্যে এবং স্বাভাবিক এআই ভয়েস।", "hi"),
-    ENGLISH("English", "Hello! This is a free realistic AI voice running on Android.", "en")
+enum class VoiceGender(val label: String) {
+    FEMALE("Female"),
+    MALE("Male")
 }
 
-enum class CloneBackend(val label: String, val subtitle: String) {
-    HUGGINGFACE_SPACE(
-        "Hugging Face Space",
-        "Direct free cloud (Zero setup, public queue)"
+data class LanguageOption(
+    val code: String,
+    val name: String,
+    val nativeName: String,
+    val tag: String,
+    val sampleText: String,
+    val cloneLangCode: String
+)
+
+data class NeuralVoice(
+    val shortName: String,
+    val displayName: String,
+    val languageCode: String,
+    val locale: String,
+    val gender: VoiceGender,
+    val style: String,
+    val isMultilingual: Boolean = false
+)
+
+enum class CloneBackend(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val badge: String,
+    val defaultSpaceUrl: String
+) {
+    COLAB_ULTRA(
+        id = "colab_ultra",
+        title = "Colab Ultra-HD Server",
+        subtitle = "100% Exact Realistic Clone • Unlimited Length • Zero Queue",
+        badge = "BEST",
+        defaultSpaceUrl = ""
     ),
-    COLAB_SERVER(
-        "Google Colab Server",
-        "Unlimited fast GPU (Apna private Colab URL)"
+    HF_CHATTERBOX(
+        id = "hf_chatterbox",
+        title = "Chatterbox Multilingual AI",
+        subtitle = "Zero-shot Realistic Clone (Hindi, Urdu, English, Arabic)",
+        badge = "FREE HF",
+        defaultSpaceUrl = "https://resembleai-chatterbox-multilingual-tts.hf.space"
+    ),
+    HF_INDICF5(
+        id = "hf_indicf5",
+        title = "IndicF5 Indian Studio",
+        subtitle = "Natural Hindi, Bengali, Tamil, Marathi & Indian Accents",
+        badge = "INDIAN",
+        defaultSpaceUrl = "https://ai4bharat-indicf5.hf.space"
+    ),
+    HF_XTTS(
+        id = "hf_xtts",
+        title = "XTTS-v2 Multilingual",
+        subtitle = "Classic Realistic Multilingual Voice Cloning",
+        badge = "FREE HF",
+        defaultSpaceUrl = "https://coqui-xtts.hf.space"
     )
 }
 
-data class VoiceOption(
-    val id: String,
-    val displayName: String,
-    val gender: String,
-    val language: AppLanguage
-)
-
 data class VoiceProfile(
+    val id: String,
     val name: String,
-    val file: File
+    val filePath: String,
+    val sampleTranscript: String = "",
+    val createdAt: Long = System.currentTimeMillis()
 )
 
-data class SpacePreset(
-    val label: String,
-    val url: String,
-    val needsRefText: Boolean
+data class GeneratedAudioItem(
+    val id: String,
+    val title: String,
+    val voiceLabel: String,
+    val filePath: String,
+    val isClone: Boolean,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 object VoiceCatalog {
-    val onlineVoices = listOf(
-        // Hindi
-        VoiceOption("hi-IN-SwaraNeural", "Swara (Hindi)", "Female", AppLanguage.HINDI),
-        VoiceOption("hi-IN-MadhurNeural", "Madhur (Hindi)", "Male", AppLanguage.HINDI),
 
-        // Urdu
-        VoiceOption("ur-IN-GulNeural", "Gul (Urdu IN)", "Female", AppLanguage.URDU),
-        VoiceOption("ur-IN-SalmanNeural", "Salman (Urdu IN)", "Male", AppLanguage.URDU),
-        VoiceOption("ur-PK-UzmaNeural", "Uzma (Urdu PK)", "Female", AppLanguage.URDU),
-        VoiceOption("ur-PK-AsadNeural", "Asad (Urdu PK)", "Male", AppLanguage.URDU),
-
-        // Bengali
-        VoiceOption("bn-IN-TanishaaNeural", "Tanishaa (Bengali IN)", "Female", AppLanguage.BENGALI),
-        VoiceOption("bn-IN-BashkarNeural", "Bashkar (Bengali IN)", "Male", AppLanguage.BENGALI),
-        VoiceOption("bn-BD-NabanitaNeural", "Nabanita (Bengali BD)", "Female", AppLanguage.BENGALI),
-        VoiceOption("bn-BD-PradeepNeural", "Pradeep (Bengali BD)", "Male", AppLanguage.BENGALI),
-
-        // English
-        VoiceOption("en-IN-NeerjaNeural", "Neerja (English IN)", "Female", AppLanguage.ENGLISH),
-        VoiceOption("en-IN-PrabhatNeural", "Prabhat (English IN)", "Male", AppLanguage.ENGLISH),
-        VoiceOption("en-US-AriaNeural", "Aria (English US)", "Female", AppLanguage.ENGLISH),
-        VoiceOption("en-US-AndrewNeural", "Andrew (English US)", "Male", AppLanguage.ENGLISH)
-    )
-
-    val spacePresets = listOf(
-        SpacePreset(
-            label = "Chatterbox Multilingual",
-            url = "https://resembleai-chatterbox-multilingual-tts.hf.space",
-            needsRefText = false
+    val languages = listOf(
+        LanguageOption(
+            code = "hi",
+            name = "Hindi",
+            nativeName = "हिन्दी (भारत)",
+            tag = "IN",
+            sampleText = "नमस्ते! आवाज़ एआई स्टूडियो में आपका स्वागत है। यह सौ प्रतिशत फ्री और एकदम असली जैसी एआई आवाज़ है।",
+            cloneLangCode = "hi"
         ),
-        SpacePreset(
-            label = "AI4Bharat IndicF5",
-            url = "https://ai4bharat-indicf5.hf.space",
-            needsRefText = true
+        LanguageOption(
+            code = "ur",
+            name = "Urdu",
+            nativeName = "اردو (ہندوستان / پاکستان)",
+            tag = "UR",
+            sampleText = "السلام علیکم! آواز اے آئی اسٹوڈیو میں خوش آمدید۔ یہ بالکل قدرتی اور حقیقت پسندانہ اے آئی آواز ہے۔",
+            cloneLangCode = "hi"
+        ),
+        LanguageOption(
+            code = "bn",
+            name = "Bengali",
+            nativeName = "বাংলা (ভারত / বাংলাদেশ)",
+            tag = "BN",
+            sampleText = "নমস্কার! আওয়াজ এআই স্টুডিওতে আপনাকে স্বাগতম। এটি সম্পূর্ণ ফ্রি এবং একদম বাস্তবসম্মত এআই ভয়েস।",
+            cloneLangCode = "bn"
+        ),
+        LanguageOption(
+            code = "en-in",
+            name = "English (India)",
+            nativeName = "Indian English",
+            tag = "IN",
+            sampleText = "Welcome to AwazAI Studio! Generate unlimited, ultra-realistic neural voices right from your phone.",
+            cloneLangCode = "en"
+        ),
+        LanguageOption(
+            code = "en-global",
+            name = "English (US / UK)",
+            nativeName = "Global Studio English",
+            tag = "EN",
+            sampleText = "Experience studio-grade artificial intelligence voice synthesis with crystal-clear pronunciation and emotion.",
+            cloneLangCode = "en"
+        ),
+        LanguageOption(
+            code = "ar",
+            name = "Arabic",
+            nativeName = "العربية",
+            tag = "AR",
+            sampleText = "مرحباً بكم في استوديو آواز الذكي لتوليد الأصوات الطبيعية بدقة عالية.",
+            cloneLangCode = "ar"
+        ),
+        LanguageOption(
+            code = "fa",
+            name = "Persian",
+            nativeName = "فارسی",
+            tag = "FA",
+            sampleText = "سلام! به استودیو صدای هوشمند خوش آمدید. این یک صدای طبیعی و باکیفیت است.",
+            cloneLangCode = "ar"
+        ),
+        LanguageOption(
+            code = "tr",
+            name = "Turkish",
+            nativeName = "Türkçe",
+            tag = "TR",
+            sampleText = "Merhaba! AwazAI stüdyosuna hoş geldiniz. Sınırsız ve gerçekçi sesler oluşturun.",
+            cloneLangCode = "tr"
+        ),
+        LanguageOption(
+            code = "mr",
+            name = "Marathi",
+            nativeName = "मराठी",
+            tag = "MR",
+            sampleText = "नमस्कार! आवाज एआय स्टुडिओमध्ये आपले स्वागत आहे.",
+            cloneLangCode = "hi"
+        ),
+        LanguageOption(
+            code = "ta",
+            name = "Tamil",
+            nativeName = "தமிழ்",
+            tag = "TA",
+            sampleText = "வணக்கம்! ஆவாஸ் ஏஐ ஸ்டுடியோவிற்கு உங்களை வரவேற்கிறோம்.",
+            cloneLangCode = "ta"
+        ),
+        LanguageOption(
+            code = "te",
+            name = "Telugu",
+            nativeName = "తెలుగు",
+            tag = "TE",
+            sampleText = "నమస్కారం! ఆవాజ్ ఏఐ స్టూడియోకి స్వాగతం.",
+            cloneLangCode = "te"
+        ),
+        LanguageOption(
+            code = "gu",
+            name = "Gujarati",
+            nativeName = "ગુજરાતી",
+            tag = "GU",
+            sampleText = "નમસ્તે! આવાઝ એઆઈ સ્ટુડિયોમાં તમારું સ્વાગત છે.",
+            cloneLangCode = "gu"
         )
     )
 
-    fun voicesFor(language: AppLanguage): List<VoiceOption> {
-        return onlineVoices.filter { it.language == language }
+    private val multilingualProVoices = listOf(
+        NeuralVoice("en-US-AvaMultilingualNeural", "Ava Pro", "multi", "en-US", VoiceGender.FEMALE, "Ultra-HD • Natural", true),
+        NeuralVoice("en-US-AndrewMultilingualNeural", "Andrew Pro", "multi", "en-US", VoiceGender.MALE, "Ultra-HD • Warm", true),
+        NeuralVoice("en-US-EmmaMultilingualNeural", "Emma Pro", "multi", "en-US", VoiceGender.FEMALE, "Soft • Storytelling", true),
+        NeuralVoice("en-US-BrianMultilingualNeural", "Brian Pro", "multi", "en-US", VoiceGender.MALE, "Deep • Documentary", true),
+        NeuralVoice("de-DE-SeraphinaMultilingualNeural", "Seraphina Pro", "multi", "de-DE", VoiceGender.FEMALE, "Studio • Smooth", true),
+        NeuralVoice("de-DE-FlorianMultilingualNeural", "Florian Pro", "multi", "de-DE", VoiceGender.MALE, "Crisp • Expressive", true),
+        NeuralVoice("fr-FR-VivienneMultilingualNeural", "Vivienne Pro", "multi", "fr-FR", VoiceGender.FEMALE, "Elegant • Calm", true),
+        NeuralVoice("fr-FR-RemyMultilingualNeural", "Remy Pro", "multi", "fr-FR", VoiceGender.MALE, "Dynamic • Energetic", true)
+    )
+
+    val nativeVoices = listOf(
+        // Hindi
+        NeuralVoice("hi-IN-SwaraNeural", "Swara", "hi", "hi-IN", VoiceGender.FEMALE, "Warm • Natural Hindi"),
+        NeuralVoice("hi-IN-MadhurNeural", "Madhur", "hi", "hi-IN", VoiceGender.MALE, "Deep • Clear Hindi"),
+
+        // Urdu
+        NeuralVoice("ur-IN-GulNeural", "Gul (India)", "ur", "ur-IN", VoiceGender.FEMALE, "Poetic • Indian Urdu"),
+        NeuralVoice("ur-IN-SalmanNeural", "Salman (India)", "ur", "ur-IN", VoiceGender.MALE, "Calm • Indian Urdu"),
+        NeuralVoice("ur-PK-UzmaNeural", "Uzma (PK)", "ur", "ur-PK", VoiceGender.FEMALE, "Expressive • Urdu"),
+        NeuralVoice("ur-PK-AsadNeural", "Asad (PK)", "ur", "ur-PK", VoiceGender.MALE, "Rich • Narrative Urdu"),
+
+        // Bengali
+        NeuralVoice("bn-IN-TanishaaNeural", "Tanishaa (IN)", "bn", "bn-IN", VoiceGender.FEMALE, "Sweet • Indian Bengali"),
+        NeuralVoice("bn-IN-BashkarNeural", "Bashkar (IN)", "bn", "bn-IN", VoiceGender.MALE, "Clear • Indian Bengali"),
+        NeuralVoice("bn-BD-NabanitaNeural", "Nabanita (BD)", "bn", "bn-BD", VoiceGender.FEMALE, "Warm • Bangladeshi"),
+        NeuralVoice("bn-BD-PradeepNeural", "Pradeep (BD)", "bn", "bn-BD", VoiceGender.MALE, "Deep • Bangladeshi"),
+
+        // Indian English
+        NeuralVoice("en-IN-NeerjaNeural", "Neerja", "en-in", "en-IN", VoiceGender.FEMALE, "Natural • Indian"),
+        NeuralVoice("en-IN-NeerjaExpressiveNeural", "Neerja Expressive", "en-in", "en-IN", VoiceGender.FEMALE, "Lively • Conversational"),
+        NeuralVoice("en-IN-PrabhatNeural", "Prabhat", "en-in", "en-IN", VoiceGender.MALE, "Professional • Indian"),
+
+        // Global Studio English (US / UK / AU)
+        NeuralVoice("en-US-AriaNeural", "Aria (US)", "en-global", "en-US", VoiceGender.FEMALE, "Conversational • Clear"),
+        NeuralVoice("en-US-JennyNeural", "Jenny (US)", "en-global", "en-US", VoiceGender.FEMALE, "Friendly • Assistant"),
+        NeuralVoice("en-US-MichelleNeural", "Michelle (US)", "en-global", "en-US", VoiceGender.FEMALE, "Pleasant • Smooth"),
+        NeuralVoice("en-US-GuyNeural", "Guy (US)", "en-global", "en-US", VoiceGender.MALE, "News • Documentary"),
+        NeuralVoice("en-US-ChristopherNeural", "Christopher (US)", "en-global", "en-US", VoiceGender.MALE, "Deep • Authority"),
+        NeuralVoice("en-US-EricNeural", "Eric (US)", "en-global", "en-US", VoiceGender.MALE, "Confident • Rational"),
+        NeuralVoice("en-US-RogerNeural", "Roger (US)", "en-global", "en-US", VoiceGender.MALE, "Energetic • Lively"),
+        NeuralVoice("en-US-SteffanNeural", "Steffan (US)", "en-global", "en-US", VoiceGender.MALE, "Mature • Calm"),
+        NeuralVoice("en-GB-SoniaNeural", "Sonia (UK)", "en-global", "en-GB", VoiceGender.FEMALE, "British • Polished"),
+        NeuralVoice("en-GB-LibbyNeural", "Libby (UK)", "en-global", "en-GB", VoiceGender.FEMALE, "British • Warm"),
+        NeuralVoice("en-GB-RyanNeural", "Ryan (UK)", "en-global", "en-GB", VoiceGender.MALE, "British • Crisp"),
+        NeuralVoice("en-GB-ThomasNeural", "Thomas (UK)", "en-global", "en-GB", VoiceGender.MALE, "British • Narrator"),
+        NeuralVoice("en-AU-NatashaNeural", "Natasha (AU)", "en-global", "en-AU", VoiceGender.FEMALE, "Australian • Clear"),
+        NeuralVoice("en-AU-WilliamNeural", "William (AU)", "en-global", "en-AU", VoiceGender.MALE, "Australian • Rich"),
+
+        // Arabic
+        NeuralVoice("ar-SA-ZariyahNeural", "Zariyah (SA)", "ar", "ar-SA", VoiceGender.FEMALE, "Classical • Clear"),
+        NeuralVoice("ar-SA-HamedNeural", "Hamed (SA)", "ar", "ar-SA", VoiceGender.MALE, "Deep • Saudi Arabic"),
+        NeuralVoice("ar-EG-SalmaNeural", "Salma (EG)", "ar", "ar-EG", VoiceGender.FEMALE, "Warm • Egyptian"),
+        NeuralVoice("ar-EG-ShakirNeural", "Shakir (EG)", "ar", "ar-EG", VoiceGender.MALE, "Broadcast • Egyptian"),
+        NeuralVoice("ar-AE-FatimaNeural", "Fatima (UAE)", "ar", "ar-AE", VoiceGender.FEMALE, "Modern • Gulf"),
+        NeuralVoice("ar-AE-HamdanNeural", "Hamdan (UAE)", "ar", "ar-AE", VoiceGender.MALE, "Clear • Gulf"),
+
+        // Persian
+        NeuralVoice("fa-IR-DilaraNeural", "Dilara", "fa", "fa-IR", VoiceGender.FEMALE, "Smooth • Persian"),
+        NeuralVoice("fa-IR-FaridNeural", "Farid", "fa", "fa-IR", VoiceGender.MALE, "Deep • Persian"),
+
+        // Turkish
+        NeuralVoice("tr-TR-EmelNeural", "Emel", "tr", "tr-TR", VoiceGender.FEMALE, "Natural • Turkish"),
+        NeuralVoice("tr-TR-AhmetNeural", "Ahmet", "tr", "tr-TR", VoiceGender.MALE, "Clear • Turkish"),
+
+        // Regional Indian
+        NeuralVoice("mr-IN-AarohiNeural", "Aarohi", "mr", "mr-IN", VoiceGender.FEMALE, "Natural • Marathi"),
+        NeuralVoice("mr-IN-ManoharNeural", "Manohar", "mr", "mr-IN", VoiceGender.MALE, "Deep • Marathi"),
+        NeuralVoice("ta-IN-PallaviNeural", "Pallavi", "ta", "ta-IN", VoiceGender.FEMALE, "Natural • Tamil"),
+        NeuralVoice("ta-IN-ValluvarNeural", "Valluvar", "ta", "ta-IN", VoiceGender.MALE, "Rich • Tamil"),
+        NeuralVoice("te-IN-ShrutiNeural", "Shruti", "te", "te-IN", VoiceGender.FEMALE, "Smooth • Telugu"),
+        NeuralVoice("te-IN-MohanNeural", "Mohan", "te", "te-IN", VoiceGender.MALE, "Clear • Telugu"),
+        NeuralVoice("gu-IN-DhwaniNeural", "Dhwani", "gu", "gu-IN", VoiceGender.FEMALE, "Warm • Gujarati"),
+        NeuralVoice("gu-IN-NiranjanNeural", "Niranjan", "gu", "gu-IN", VoiceGender.MALE, "Clear • Gujarati")
+    )
+
+    fun voicesForLanguage(langCode: String): List<NeuralVoice> {
+        val native = nativeVoices.filter { it.languageCode == langCode }
+        val pro = multilingualProVoices.map { it.copy(languageCode = langCode) }
+        return native + pro
     }
 }

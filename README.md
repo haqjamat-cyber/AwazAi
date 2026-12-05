@@ -1,12 +1,8 @@
-# AwazAI — Neural TTS + Voice Clone (Kotlin Android)
+# AwazAI Studio v4 — Clean White Professional Edition
 
-## Features
-- **Neural Voices Tab (Edge-TTS):** Hindi, Urdu, Bengali, English neural voices + speed control + local cache + MP3 download.
-- **Voice Clone Tab (Dual Backend):**
-  1. **Hugging Face Space Mode:** Direct cloud cloning (Chatterbox Multilingual / AI4Bharat IndicF5 presets + custom Space URL + optional free HF Token).
-  2. **Google Colab Server Mode:** Unlimited private GPU cloning using `colab/AwazAI_Colab_Server.ipynb` (zero login/ngrok token needed — uses Cloudflare Quick Tunnel).
-- **Built-in WAV Mic Recorder & Audio Picker:** 5-10 sec voice samples save karke reuse karo.
+100% Free, Unlimited Neural TTS + Realistic Voice Cloning Native Android App (Kotlin + Jetpack Compose).
 
-## Build APK on GitHub
-1. Is folder ki saari files apne GitHub repo ke `main` branch par push karo.
-2. Repo ke **Actions** tab mein jao -> `AwazAI-v2-VoiceClone-Debug` artifact download karke APK install karo.
+## What's New in v4
+- **Custom Studio App Icon** (`ic_launcher` & `ic_launcher_round`) — Adaptive Vector Icon + High-Res PNGs across all Android densities featuring a crisp 5-bar AI soundwave and golden spark emblem on a deep royal indigo gradient.
+- **Clean & Professional Pure White UI** — Crisp `#FFFFFF` background, light status/navigation bar, elevated white cards with refined slate borders, executive indigo accents, and floating white audio player.
+- **All v3 Upgrades Included** — Animated bottom-sheet dropdowns (Language search, Male/Female voice filters, Clone models), 45+ voices across 12 languages, unlimited text chunking & retry, HTTP 404 voice clone fix, and Colab Ultra-HD server.

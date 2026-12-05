@@ -10,386 +10,412 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.io.File
-import java.io.InputStreamReader
+import java.io.FileOutputStream
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-class VoiceCloneEngine(private val cacheDir: File) {
+class VoiceCloneEngine {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(40, TimeUnit.SECONDS)
+        .readTimeout(240, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     suspend fun testColabServer(serverUrl: String): String = withContext(Dispatchers.IO) {
-        val base = cleanBaseUrl(serverUrl)
-        require(base.startsWith("http")) { "Valid http/https URL daalo." }
-
-        val req = Request.Builder().url("$base/health").get().build()
+        val cleanUrl = serverUrl.trim().trimEnd('/')
+        if (!cleanUrl.startsWith("http")) {
+            throw IllegalArgumentException("Valid URL daalein (https://...)")
+        }
+        val req = Request.Builder().url("$cleanUrl/health").get().build()
         client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Server HTTP ${resp.code}: $body")
+                throw IllegalStateException("Server response HTTP ${resp.code}")
             }
-            val json = runCatching { JSONObject(body) }.getOrNull()
-            val device = json?.optString("device", "GPU") ?: "OK"
-            val model = json?.optString("model", "Chatterbox") ?: "Ready"
-            "Connected! ($model on $device)"
+            val body = resp.body?.string().orEmpty()
+            try {
+                val json = JSONObject(body)
+                val model = json.optString("model", "Chatterbox Ultra-HD")
+                val device = json.optString("device", "GPU")
+                "Connected: $model ($device)"
+            } catch (_: Exception) {
+                "Connected to Colab Server!"
+            }
         }
     }
 
-    suspend fun cloneViaColab(
-        serverUrl: String,
+    suspend fun cloneVoice(
+        backend: CloneBackend,
+        customUrl: String,
         referenceAudio: File,
         text: String,
         languageCode: String,
-        exaggeration: Float = 0.5f,
-        cfgWeight: Float = 0.5f
+        sampleTranscript: String,
+        expressiveness: Float,
+        voiceSimilarity: Float,
+        outputFile: File,
+        onProgress: (String) -> Unit
     ): File = withContext(Dispatchers.IO) {
-        val base = cleanBaseUrl(serverUrl)
-        require(base.startsWith("http")) { "Pehle apna Google Colab URL paste karo." }
-        require(text.isNotBlank()) { "Text khali hai." }
-        require(referenceAudio.exists()) { "Voice sample select ya record karo." }
+        if (!referenceAudio.exists() || referenceAudio.length() < 1000L) {
+            throw IllegalArgumentException("Pehle 6–15 second ki saaf awaaz record ya select karein.")
+        }
+        val cleanedText = text.trim()
+        if (cleanedText.isBlank()) {
+            throw IllegalArgumentException("Cloned awaaz mein kya bulwana hai, wo text likhein.")
+        }
 
-        val audioMime = guessAudioMime(referenceAudio.name)
-        val body = MultipartBody.Builder()
+        val activeUrl = (if (customUrl.isNotBlank()) customUrl else backend.defaultSpaceUrl)
+            .trim()
+            .trimEnd('/')
+
+        if (activeUrl.isBlank()) {
+            throw IllegalArgumentException(
+                "Colab Server URL khaali hai! Colab notebook chalakar Cloudflare URL yahan paste karein, ya Free HF Model chunein."
+            )
+        }
+
+        if (backend == CloneBackend.COLAB_ULTRA) {
+            cloneViaColabFastApi(
+                baseUrl = activeUrl,
+                referenceAudio = referenceAudio,
+                text = cleanedText,
+                languageCode = languageCode,
+                expressiveness = expressiveness,
+                voiceSimilarity = voiceSimilarity,
+                outputFile = outputFile,
+                onProgress = onProgress
+            )
+        } else {
+            cloneViaGradioSpace(
+                backend = backend,
+                baseUrl = activeUrl,
+                referenceAudio = referenceAudio,
+                text = cleanedText,
+                languageCode = languageCode,
+                sampleTranscript = sampleTranscript,
+                expressiveness = expressiveness,
+                voiceSimilarity = voiceSimilarity,
+                outputFile = outputFile,
+                onProgress = onProgress
+            )
+        }
+    }
+
+    private fun cloneViaColabFastApi(
+        baseUrl: String,
+        referenceAudio: File,
+        text: String,
+        languageCode: String,
+        expressiveness: Float,
+        voiceSimilarity: Float,
+        outputFile: File,
+        onProgress: (String) -> Unit
+    ): File {
+        onProgress("Colab Ultra-HD server par reference voice bhej rahe hain...")
+        val mimeType = detectAudioMime(referenceAudio.name)
+
+        val cfgWeight = (0.35f + voiceSimilarity.coerceIn(0f, 1f) * 0.50f)
+        val exaggeration = (0.20f + expressiveness.coerceIn(0f, 1f) * 0.85f)
+
+        val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
-            .addFormDataPart("text", text.trim())
-            .addFormDataPart("language", languageCode)
-            .addFormDataPart("exaggeration", String.format(Locale.US, "%.2f", exaggeration))
-            .addFormDataPart("cfg_weight", String.format(Locale.US, "%.2f", cfgWeight))
             .addFormDataPart(
                 "audio",
                 referenceAudio.name,
-                referenceAudio.asRequestBody(audioMime.toMediaType())
+                referenceAudio.asRequestBody(mimeType.toMediaType())
             )
+            .addFormDataPart("text", text)
+            .addFormDataPart("language", languageCode)
+            .addFormDataPart("exaggeration", String.format(Locale.US, "%.2f", exaggeration))
+            .addFormDataPart("cfg_weight", String.format(Locale.US, "%.2f", cfgWeight))
             .build()
 
         val req = Request.Builder()
-            .url("$base/clone")
-            .post(body)
+            .url("$baseUrl/clone")
+            .post(multipart)
             .build()
 
+        onProgress("Aapki exact awaaz clone ho rahi hai (Unlimited Engine)...")
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                val errText = resp.body?.string().orEmpty().take(300)
-                throw IllegalStateException("Colab error (HTTP ${resp.code}): $errText")
+                val errBody = resp.body?.string()?.take(220).orEmpty()
+                throw IllegalStateException("Colab Server error (HTTP ${resp.code}): $errBody")
             }
-            val bytes = resp.body?.bytes() ?: ByteArray(0)
-            if (bytes.size < 1000) {
-                throw IllegalStateException("Server ne valid audio return nahi kiya.")
+            val bytes = resp.body?.bytes()
+                ?: throw IllegalStateException("Server se audio data nahi mila.")
+            if (bytes.size < 500) {
+                throw IllegalStateException("Invalid audio response mila. Colab logs check karein.")
             }
-            saveCloneAudio(bytes, "wav")
+            outputFile.parentFile?.mkdirs()
+            FileOutputStream(outputFile).use { it.write(bytes) }
+            return outputFile
         }
     }
 
-    suspend fun cloneViaHuggingFaceSpace(
-        spaceUrl: String,
-        hfToken: String,
+    private fun cloneViaGradioSpace(
+        backend: CloneBackend,
+        baseUrl: String,
         referenceAudio: File,
         text: String,
-        referenceText: String,
         languageCode: String,
-        exaggeration: Float = 0.5f
-    ): File = withContext(Dispatchers.IO) {
-        val base = cleanBaseUrl(spaceUrl)
-        require(base.startsWith("http")) { "Valid Hugging Face Space URL daalo." }
-        require(text.isNotBlank()) { "Text khali hai." }
-        require(referenceAudio.exists()) { "Voice sample select ya record karo." }
+        sampleTranscript: String,
+        expressiveness: Float,
+        voiceSimilarity: Float,
+        outputFile: File,
+        onProgress: (String) -> Unit
+    ): File {
+        onProgress("Step 1/3: Reference voice upload ho rahi hai...")
+        val uploadedPath = uploadToGradio(baseUrl, referenceAudio)
 
-        val prefix = detectGradioPrefix(base, hfToken)
-        val uploadedPath = uploadFileToGradio(base, prefix, hfToken, referenceAudio)
-        val (endpoint, payloadData) = buildGradioRequest(
-            base = base,
-            prefix = prefix,
-            hfToken = hfToken,
-            uploadedPath = uploadedPath,
-            text = text.trim(),
-            referenceText = referenceText.trim(),
-            languageCode = languageCode,
-            exaggeration = exaggeration
+        val fileDataObj = JSONObject().apply {
+            put("path", uploadedPath)
+            put("orig_name", referenceAudio.name)
+            put("mime_type", detectAudioMime(referenceAudio.name))
+            put("meta", JSONObject().put("_type", "gradio.FileData"))
+        }
+
+        val (candidateEndpoints, payloadData) = when (backend) {
+            CloneBackend.HF_CHATTERBOX -> {
+                val cfgWeight = (0.35f + voiceSimilarity.coerceIn(0f, 1f) * 0.50f).toDouble()
+                val exag = (0.20f + expressiveness.coerceIn(0f, 1f) * 0.85f).toDouble()
+                val data = JSONArray().apply {
+                    put(text)
+                    put(languageCode)
+                    put(fileDataObj)
+                    put(exag)
+                    put(0.8)
+                    put(0)
+                    put(cfgWeight)
+                }
+                listOf("generate_tts_audio", "generate", "predict") to data
+            }
+
+            CloneBackend.HF_INDICF5 -> {
+                val refText = sampleTranscript.ifBlank {
+                    "नमस्ते, यह मेरी आवाज़ का सैंपल है।"
+                }
+                val data = JSONArray().apply {
+                    put(text)
+                    put(fileDataObj)
+                    put(refText)
+                }
+                listOf("synthesize_speech", "generate", "predict") to data
+            }
+
+            CloneBackend.HF_XTTS -> {
+                val data = JSONArray().apply {
+                    put(text)
+                    put(languageCode)
+                    put(fileDataObj)
+                    put(fileDataObj)
+                    put(false)
+                    put(false)
+                    put(false)
+                    put(true)
+                }
+                listOf("predict", "generate") to data
+            }
+
+            CloneBackend.COLAB_ULTRA -> error("Handled separately")
+        }
+
+        onProgress("Step 2/3: AI model aapki awaaz clone kar raha hai...")
+        val (workingPrefix, workingEndpoint, eventId) = startGradioCall(
+            baseUrl = baseUrl,
+            endpoints = candidateEndpoints,
+            payloadData = payloadData
         )
 
-        val cleanEndpoint = if (endpoint.startsWith("/")) endpoint else "/$endpoint"
-        val callUrl = "$base$prefix/call$cleanEndpoint"
-        val jsonPayload = JSONObject().put("data", payloadData).toString()
+        val sseUrl = "$baseUrl$workingPrefix/$workingEndpoint/$eventId"
+        val resultJson = readGradioSseResult(sseUrl, onProgress)
 
-        val postReq = Request.Builder()
-            .url(callUrl)
-            .applyAuth(hfToken)
-            .post(jsonPayload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
+        onProgress("Step 3/3: Cloned audio download ho raha hai...")
+        val audioBytes = downloadGradioAudioWithFallback(baseUrl, resultJson)
 
-        val eventId = client.newCall(postReq).execute().use { resp ->
-            val respText = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("HF Space submit failed (HTTP ${resp.code}): ${respText.take(220)}")
-            }
-            JSONObject(respText).optString("event_id")
-                .ifBlank { throw IllegalStateException("HF Space ne event_id nahi diya.") }
-        }
-
-        val streamReq = Request.Builder()
-            .url("$callUrl/$eventId")
-            .applyAuth(hfToken)
-            .get()
-            .build()
-
-        val audioUrl = client.newCall(streamReq).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("HF Space stream error (HTTP ${resp.code})")
-            }
-            val stream = resp.body?.byteStream()
-                ?: throw IllegalStateException("HF Space response empty hai.")
-            parseGradioSseForAudioUrl(BufferedReader(InputStreamReader(stream)), base, prefix)
-        }
-
-        val downloadReq = Request.Builder()
-            .url(audioUrl)
-            .applyAuth(hfToken)
-            .get()
-            .build()
-
-        client.newCall(downloadReq).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("Generated audio download fail (HTTP ${resp.code})")
-            }
-            val bytes = resp.body?.bytes() ?: ByteArray(0)
-            if (bytes.size < 1000) {
-                throw IllegalStateException("Downloaded audio khali hai.")
-            }
-            val ext = if (audioUrl.lowercase(Locale.US).contains(".mp3")) "mp3" else "wav"
-            saveCloneAudio(bytes, ext)
-        }
+        outputFile.parentFile?.mkdirs()
+        FileOutputStream(outputFile).use { it.write(audioBytes) }
+        return outputFile
     }
 
-    private fun detectGradioPrefix(base: String, hfToken: String): String {
-        val req = Request.Builder()
-            .url("$base/gradio_api/info")
-            .applyAuth(hfToken)
-            .get()
-            .build()
-        return try {
+    private fun uploadToGradio(baseUrl: String, file: File): String {
+        val mime = detectAudioMime(file.name)
+        val uploadEndpoints = listOf(
+            "$baseUrl/gradio_api/upload",
+            "$baseUrl/upload"
+        )
+        var lastErr = ""
+        for (url in uploadEndpoints) {
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("files", file.name, file.asRequestBody(mime.toMediaType()))
+                .build()
+            val req = Request.Builder().url(url).post(body).build()
             client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) "/gradio_api" else ""
+                if (resp.isSuccessful) {
+                    val str = resp.body?.string().orEmpty().trim()
+                    val arr = JSONArray(str)
+                    if (arr.length() > 0) return arr.getString(0)
+                } else {
+                    lastErr = "HTTP ${resp.code}"
+                }
             }
-        } catch (_: Exception) {
-            "/gradio_api"
         }
+        throw IllegalStateException("Audio upload fail ($lastErr). Space sleep mode mein ho sakta hai — Colab Ultra-HD use karein.")
     }
 
-    private fun uploadFileToGradio(
-        base: String,
-        prefix: String,
-        hfToken: String,
-        audioFile: File
-    ): String {
-        val mime = guessAudioMime(audioFile.name)
-        val body = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart(
-                "files",
-                audioFile.name,
-                audioFile.asRequestBody(mime.toMediaType())
-            )
-            .build()
+    private fun startGradioCall(
+        baseUrl: String,
+        endpoints: List<String>,
+        payloadData: JSONArray
+    ): Triple<String, String, String> {
+        val prefixes = listOf("/gradio_api/call", "/call")
+        val jsonBody = JSONObject().put("data", payloadData).toString()
+        var lastError = ""
 
+        for (prefix in prefixes) {
+            for (ep in endpoints) {
+                val url = "$baseUrl$prefix/$ep"
+                val req = Request.Builder()
+                    .url(url)
+                    .post(jsonBody.toRequestBody("application/json".toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body?.string().orEmpty()
+                        val eventId = JSONObject(body).optString("event_id", "")
+                        if (eventId.isNotBlank()) {
+                            return Triple(prefix, ep, eventId)
+                        }
+                    } else {
+                        lastError = "HTTP ${resp.code} at $prefix/$ep"
+                    }
+                }
+            }
+        }
+        throw IllegalStateException(
+            "Free HF Space busy ya API change ho gaya ($lastError). Best result ke liye Colab Ultra-HD Server chunein."
+        )
+    }
+
+    private fun readGradioSseResult(sseUrl: String, onProgress: (String) -> Unit): JSONArray {
         val req = Request.Builder()
-            .url("$base$prefix/upload")
-            .applyAuth(hfToken)
-            .post(body)
+            .url(sseUrl)
+            .header("Accept", "text/event-stream")
             .build()
 
         client.newCall(req).execute().use { resp ->
-            val respText = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Audio upload fail (HTTP ${resp.code}): ${respText.take(200)}")
+                throw IllegalStateException("Cloning stream fail (HTTP ${resp.code}).")
             }
-            val arr = JSONArray(respText)
-            if (arr.length() == 0) {
-                throw IllegalStateException("Upload path nahi mila.")
-            }
-            return arr.getString(0)
-        }
-    }
+            val source = resp.body?.source()
+                ?: throw IllegalStateException("Empty stream from server.")
 
-    private fun buildGradioRequest(
-        base: String,
-        prefix: String,
-        hfToken: String,
-        uploadedPath: String,
-        text: String,
-        referenceText: String,
-        languageCode: String,
-        exaggeration: Float
-    ): Pair<String, JSONArray> {
-        val infoReq = Request.Builder()
-            .url("$base$prefix/info")
-            .applyAuth(hfToken)
-            .get()
-            .build()
-
-        val infoJson = client.newCall(infoReq).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException(
-                    "HF Space info nahi mila (HTTP ${resp.code}). Space sleeping ho sakta hai — thodi der baad try karo ya Colab mode use karo."
-                )
-            }
-            JSONObject(resp.body?.string().orEmpty())
-        }
-
-        val namedEndpoints = infoJson.optJSONObject("named_endpoints")
-            ?: throw IllegalStateException("Space mein koi Gradio API endpoint nahi mila.")
-
-        var chosenEndpoint: String? = null
-        var chosenParams: JSONArray? = null
-
-        val keys = namedEndpoints.keys()
-        while (keys.hasNext()) {
-            val ep = keys.next()
-            val epObj = namedEndpoints.optJSONObject(ep) ?: continue
-            val params = epObj.optJSONArray("parameters") ?: continue
-            var hasAudio = false
-            var hasText = false
-            for (i in 0 until params.length()) {
-                val p = params.optJSONObject(i) ?: continue
-                val comp = p.optString("component").lowercase(Locale.US)
-                if (comp.contains("audio")) hasAudio = true
-                if (comp.contains("textbox") || comp.contains("text")) hasText = true
-            }
-            if (hasAudio && hasText) {
-                chosenEndpoint = ep
-                chosenParams = params
-                if (ep.contains("tts", true) || ep.contains("generate", true) || ep.contains("synth", true)) {
-                    break
-                }
-            }
-        }
-
-        val endpoint = chosenEndpoint
-            ?: throw IllegalStateException("Is HF Space mein compatible Voice Clone endpoint nahi mila.")
-        val params = chosenParams!!
-
-        val audioFileData = JSONObject()
-            .put("path", uploadedPath)
-            .put("meta", JSONObject().put("_type", "gradio.FileData"))
-
-        val dataArray = JSONArray()
-        var primaryTextAssigned = false
-        var audioAssigned = false
-
-        for (i in 0 until params.length()) {
-            val p = params.optJSONObject(i) ?: continue
-            val comp = p.optString("component").lowercase(Locale.US)
-            val label = (p.optString("label") + " " + p.optString("parameter_name")).lowercase(Locale.US)
-            val hasDefault = p.optBoolean("parameter_has_default", false)
-            val defaultVal = if (hasDefault && !p.isNull("parameter_default")) p.get("parameter_default") else JSONObject.NULL
-
-            when {
-                comp.contains("audio") && !audioAssigned -> {
-                    dataArray.put(audioFileData)
-                    audioAssigned = true
-                }
-                (comp.contains("textbox") || comp.contains("text")) -> {
-                    val isRefText = label.contains("ref") || label.contains("transcript") || label.contains("prompt")
-                    if (isRefText && !label.contains("target") && !label.contains("synthesize")) {
-                        dataArray.put(referenceText.ifBlank { text })
-                    } else if (!primaryTextAssigned) {
-                        dataArray.put(text)
-                        primaryTextAssigned = true
-                    } else {
-                        dataArray.put(if (defaultVal != JSONObject.NULL) defaultVal else "")
-                    }
-                }
-                comp.contains("dropdown") && label.contains("lang") -> {
-                    dataArray.put(languageCode)
-                }
-                comp.contains("slider") && label.contains("exagger") -> {
-                    dataArray.put(exaggeration.toDouble())
-                }
-                else -> {
-                    dataArray.put(defaultVal)
-                }
-            }
-        }
-
-        return endpoint to dataArray
-    }
-
-    private fun parseGradioSseForAudioUrl(
-        reader: BufferedReader,
-        base: String,
-        prefix: String
-    ): String {
-        var currentEvent = ""
-        reader.use { br ->
-            while (true) {
-                val line = br.readLine() ?: break
+            var currentEvent = ""
+            while (!source.exhausted()) {
+                val line = source.readUtf8Line() ?: break
                 when {
                     line.startsWith("event:") -> {
                         currentEvent = line.removePrefix("event:").trim()
+                        if (currentEvent == "heartbeat") {
+                            onProgress("GPU queue mein process ho raha hai...")
+                        }
                     }
                     line.startsWith("data:") -> {
                         val payload = line.removePrefix("data:").trim()
                         if (currentEvent == "error") {
-                            val hint = if (payload.contains("quota", true) || payload.contains("ZeroGPU", true)) {
-                                "HF public GPU quota full hai. Apna free HF Token daalo ya Google Colab tab par switch karo."
-                            } else {
-                                "HF Space error: ${payload.ifBlank { "Generation fail hui (quota ya server busy ho sakta hai)." }}"
-                            }
-                            throw IllegalStateException(hint)
+                            throw IllegalStateException(
+                                "HF Space error (GPU quota ya busy): ${payload.take(180)}. Unlimited cloning ke liye Colab Ultra-HD use karein."
+                            )
                         }
                         if (currentEvent == "complete") {
-                            val arr = JSONArray(payload)
-                            for (i in 0 until arr.length()) {
-                                val item = arr.opt(i)
-                                if (item is JSONObject) {
-                                    val directUrl = item.optString("url")
-                                    if (directUrl.startsWith("http")) return directUrl
-                                    val path = item.optString("path")
-                                    if (path.isNotBlank()) return "$base$prefix/file=$path"
-                                } else if (item is String && item.isNotBlank()) {
-                                    return if (item.startsWith("http")) item else "$base$prefix/file=$item"
-                                }
-                            }
-                            throw IllegalStateException("Response aaya par audio URL nahi mila.")
+                            return JSONArray(payload)
                         }
                     }
                 }
             }
         }
-        throw IllegalStateException("HF Space stream bina audio ke band ho gaya. Colab mode try karo.")
+        throw IllegalStateException("Server ne cloning complete nahi kiya. Dobara try karein ya Colab Server use karein.")
     }
 
-    private fun saveCloneAudio(bytes: ByteArray, ext: String): File {
-        val folder = File(cacheDir, "clone_cache").apply { mkdirs() }
-        val out = File(folder, "clone_${System.currentTimeMillis()}.$ext")
-        out.writeBytes(bytes)
-        return out
+    private fun downloadGradioAudioWithFallback(baseUrl: String, dataArray: JSONArray): ByteArray {
+        val candidateUrls = LinkedHashSet<String>()
+
+        fun extractFromAny(item: Any?) {
+            when (item) {
+                is JSONObject -> {
+                    val directUrl = item.optString("url", "")
+                    val path = item.optString("path", "")
+                    if (directUrl.startsWith("http://") || directUrl.startsWith("https://")) {
+                        candidateUrls.add(directUrl)
+                    } else if (directUrl.startsWith("/")) {
+                        candidateUrls.add("$baseUrl$directUrl")
+                    }
+                    if (path.isNotBlank()) {
+                        val encoded = URLEncoder.encode(path, "UTF-8").replace("%2F", "/")
+                        candidateUrls.add("$baseUrl/gradio_api/file=$encoded")
+                        candidateUrls.add("$baseUrl/gradio_api/file=$path")
+                        candidateUrls.add("$baseUrl/file=$encoded")
+                        candidateUrls.add("$baseUrl/file=$path")
+                    }
+                    if (item.has("value")) extractFromAny(item.opt("value"))
+                }
+                is String -> {
+                    if (item.startsWith("http://") || item.startsWith("https://")) {
+                        candidateUrls.add(item)
+                    } else if (item.contains("/") && (item.endsWith(".wav", true) || item.endsWith(".mp3", true) || item.endsWith(".flac", true))) {
+                        val encoded = URLEncoder.encode(item, "UTF-8").replace("%2F", "/")
+                        candidateUrls.add("$baseUrl/gradio_api/file=$encoded")
+                        candidateUrls.add("$baseUrl/gradio_api/file=$item")
+                        candidateUrls.add("$baseUrl/file=$encoded")
+                        candidateUrls.add("$baseUrl/file=$item")
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until item.length()) {
+                        extractFromAny(item.opt(i))
+                    }
+                }
+            }
+        }
+
+        extractFromAny(dataArray)
+
+        if (candidateUrls.isEmpty()) {
+            throw IllegalStateException("Server response mein audio link nahi mila.")
+        }
+
+        var lastCode = 404
+        for (url in candidateUrls) {
+            try {
+                val req = Request.Builder().url(url).get().build()
+                client.newCall(req).execute().use { resp ->
+                    lastCode = resp.code
+                    if (resp.isSuccessful) {
+                        val bytes = resp.body?.bytes()
+                        if (bytes != null && bytes.size > 500) {
+                            return bytes
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        throw IllegalStateException(
+            "Generated audio download fail (HTTP $lastCode). HF Space ka file link expire/block ho gaya — Colab Ultra-HD Server par 100% bina error chalega."
+        )
     }
 
-    private fun cleanBaseUrl(raw: String): String {
-        return raw.trim().trimEnd('/')
-    }
-
-    private fun guessAudioMime(fileName: String): String {
-        val lower = fileName.lowercase(Locale.US)
+    private fun detectAudioMime(fileName: String): String {
         return when {
-            lower.endsWith(".mp3") -> "audio/mpeg"
-            lower.endsWith(".m4a") -> "audio/mp4"
-            lower.endsWith(".ogg") -> "audio/ogg"
+            fileName.endsWith(".mp3", true) -> "audio/mpeg"
+            fileName.endsWith(".m4a", true) -> "audio/mp4"
+            fileName.endsWith(".ogg", true) -> "audio/ogg"
+            fileName.endsWith(".flac", true) -> "audio/flac"
             else -> "audio/wav"
         }
-    }
-
-    private fun Request.Builder.applyAuth(hfToken: String): Request.Builder {
-        val clean = hfToken.trim()
-        if (clean.isNotEmpty()) {
-            header("Authorization", "Bearer $clean")
-        }
-        return this
     }
 }
