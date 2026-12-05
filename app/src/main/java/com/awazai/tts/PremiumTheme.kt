@@ -22,8 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,59 +39,145 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-object AwazColors {
-    val PureWhite = Color(0xFFFFFFFF)
-    val CanvasLight = Color(0xFFF8FAFC)
-    val SurfaceMuted = Color(0xFFF1F5F9)
-    val BorderLight = Color(0xFFE2E8F0)
+@Immutable
+data class AwazPalette(
+    val isDark: Boolean,
+    val background: Color,
+    val cardSurface: Color,
+    val canvasLight: Color,
+    val surfaceMuted: Color,
+    val borderLight: Color,
+    val accentPrimary: Color,
+    val accentDeep: Color,
+    val accentSoft: Color,
+    val accentBorder: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val onAccent: Color,
+    val emerald: Color,
+    val emeraldSoft: Color,
+    val roseError: Color,
+    val roseSoft: Color,
+    val femaleAccent: Color,
+    val maleAccent: Color,
+    val disabledBg: Color
+) {
+    val primaryGradient: Brush
+        get() = Brush.horizontalGradient(
+            colors = if (isDark) {
+                listOf(Color(0xFF4F46E5), Color(0xFF6366F1), Color(0xFF818CF8))
+            } else {
+                listOf(Color(0xFF4338CA), Color(0xFF4F46E5), Color(0xFF6366F1))
+            }
+        )
 
-    val AccentPrimary = Color(0xFF4F46E5)     // Executive Royal Indigo
-    val AccentDeep = Color(0xFF3730A3)
-    val AccentSoft = Color(0xFFEEF2FF)
-    val AccentBorder = Color(0xFFC7D2FE)
-
-    val TextPrimary = Color(0xFF0F172A)       // Crisp Slate 900
-    val TextSecondary = Color(0xFF475569)     // Slate 600
-    val TextMuted = Color(0xFF94A3B8)         // Slate 400
-
-    val Emerald = Color(0xFF059669)
-    val EmeraldSoft = Color(0xFFECFDF5)
-    val RoseError = Color(0xFFE11D48)
-    val RoseSoft = Color(0xFFFFF1F2)
-
-    val FemaleAccent = Color(0xFFDB2777)
-    val MaleAccent = Color(0xFF2563EB)
-
-    val PrimaryGradient = Brush.horizontalGradient(
-        colors = listOf(Color(0xFF4338CA), Color(0xFF4F46E5), Color(0xFF6366F1))
-    )
-
-    val BrandIconGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFF1E1B4B), Color(0xFF3730A3), Color(0xFF4F46E5))
-    )
+    val brandIconGradient: Brush
+        get() = Brush.linearGradient(
+            colors = listOf(Color(0xFF1E1B4B), Color(0xFF3730A3), Color(0xFF4F46E5))
+        )
 }
 
-private val AwazLightScheme = lightColorScheme(
-    primary = AwazColors.AccentPrimary,
-    onPrimary = AwazColors.PureWhite,
-    secondary = AwazColors.AccentDeep,
-    onSecondary = AwazColors.PureWhite,
-    background = AwazColors.PureWhite,
-    onBackground = AwazColors.TextPrimary,
-    surface = AwazColors.PureWhite,
-    onSurface = AwazColors.TextPrimary,
-    surfaceVariant = AwazColors.CanvasLight,
-    onSurfaceVariant = AwazColors.TextSecondary,
-    outline = AwazColors.BorderLight,
-    error = AwazColors.RoseError
+val LightAwazPalette = AwazPalette(
+    isDark = false,
+    background = Color(0xFFFFFFFF),
+    cardSurface = Color(0xFFFFFFFF),
+    canvasLight = Color(0xFFF8FAFC),
+    surfaceMuted = Color(0xFFF1F5F9),
+    borderLight = Color(0xFFE2E8F0),
+    accentPrimary = Color(0xFF4F46E5),
+    accentDeep = Color(0xFF3730A3),
+    accentSoft = Color(0xFFEEF2FF),
+    accentBorder = Color(0xFFC7D2FE),
+    textPrimary = Color(0xFF0F172A),
+    textSecondary = Color(0xFF475569),
+    textMuted = Color(0xFF94A3B8),
+    onAccent = Color(0xFFFFFFFF),
+    emerald = Color(0xFF059669),
+    emeraldSoft = Color(0xFFECFDF5),
+    roseError = Color(0xFFE11D48),
+    roseSoft = Color(0xFFFFF1F2),
+    femaleAccent = Color(0xFFDB2777),
+    maleAccent = Color(0xFF2563EB),
+    disabledBg = Color(0xFFCBD5E1)
 )
 
+val DarkAwazPalette = AwazPalette(
+    isDark = true,
+    background = Color(0xFF090D16),
+    cardSurface = Color(0xFF111827),
+    canvasLight = Color(0xFF182234),
+    surfaceMuted = Color(0xFF1E293B),
+    borderLight = Color(0xFF293548),
+    accentPrimary = Color(0xFF818CF8),
+    accentDeep = Color(0xFF6366F1),
+    accentSoft = Color(0xFF1E2448),
+    accentBorder = Color(0xFF4F46E5),
+    textPrimary = Color(0xFFF8FAFC),
+    textSecondary = Color(0xFF94A3B8),
+    textMuted = Color(0xFF64748B),
+    onAccent = Color(0xFFFFFFFF),
+    emerald = Color(0xFF34D399),
+    emeraldSoft = Color(0xFF062C22),
+    roseError = Color(0xFFFB7185),
+    roseSoft = Color(0xFF33111C),
+    femaleAccent = Color(0xFFF472B6),
+    maleAccent = Color(0xFF60A5FA),
+    disabledBg = Color(0xFF334155)
+)
+
+val LocalAwazColors = staticCompositionLocalOf { LightAwazPalette }
+
+object AwazTheme {
+    val colors: AwazPalette
+        @Composable
+        get() = LocalAwazColors.current
+}
+
 @Composable
-fun AwazPremiumTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = AwazLightScheme,
-        content = content
-    )
+fun AwazPremiumTheme(
+    darkTheme: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val palette = if (darkTheme) DarkAwazPalette else LightAwazPalette
+    val m3Scheme = if (darkTheme) {
+        darkColorScheme(
+            primary = palette.accentPrimary,
+            onPrimary = palette.onAccent,
+            secondary = palette.accentDeep,
+            onSecondary = palette.onAccent,
+            background = palette.background,
+            onBackground = palette.textPrimary,
+            surface = palette.cardSurface,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.canvasLight,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.borderLight,
+            error = palette.roseError
+        )
+    } else {
+        lightColorScheme(
+            primary = palette.accentPrimary,
+            onPrimary = palette.onAccent,
+            secondary = palette.accentDeep,
+            onSecondary = palette.onAccent,
+            background = palette.background,
+            onBackground = palette.textPrimary,
+            surface = palette.cardSurface,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.canvasLight,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.borderLight,
+            error = palette.roseError
+        )
+    }
+
+    CompositionLocalProvider(LocalAwazColors provides palette) {
+        MaterialTheme(
+            colorScheme = m3Scheme,
+            content = content
+        )
+    }
 }
 
 @Composable
@@ -97,15 +187,16 @@ fun CleanCard(
     highlightAccent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val colors = AwazTheme.colors
     val shape = RoundedCornerShape(cornerRadius)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        color = AwazColors.PureWhite,
-        shadowElevation = if (highlightAccent) 3.dp else 1.dp,
+        color = colors.cardSurface,
+        shadowElevation = if (colors.isDark) 0.dp else (if (highlightAccent) 3.dp else 1.dp),
         border = BorderStroke(
             width = if (highlightAccent) 1.5.dp else 1.dp,
-            color = if (highlightAccent) AwazColors.AccentBorder else AwazColors.BorderLight
+            color = if (highlightAccent) colors.accentBorder else colors.borderLight
         )
     ) {
         Column(
@@ -118,7 +209,7 @@ fun CleanCard(
 }
 
 @Composable
-fun PrimaryStudioButton(
+fun PrimaryActionButton(
     text: String,
     enabled: Boolean = true,
     loading: Boolean = false,
@@ -126,11 +217,12 @@ fun PrimaryStudioButton(
     leadingIcon: @Composable (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val colors = AwazTheme.colors
     val shape = RoundedCornerShape(16.dp)
     val bgBrush = if (enabled && !loading) {
-        AwazColors.PrimaryGradient
+        colors.primaryGradient
     } else {
-        Brush.horizontalGradient(listOf(Color(0xFFCBD5E1), Color(0xFFCBD5E1)))
+        Brush.horizontalGradient(listOf(colors.disabledBg, colors.disabledBg))
     }
 
     Surface(
@@ -138,7 +230,7 @@ fun PrimaryStudioButton(
             .fillMaxWidth()
             .height(54.dp),
         shape = shape,
-        shadowElevation = if (enabled && !loading) 4.dp else 0.dp,
+        shadowElevation = if (enabled && !loading && !colors.isDark) 4.dp else 0.dp,
         color = Color.Transparent
     ) {
         Box(
@@ -157,7 +249,7 @@ fun PrimaryStudioButton(
                 if (leadingIcon != null) leadingIcon()
                 Text(
                     text = text,
-                    color = if (enabled && !loading) AwazColors.PureWhite else AwazColors.TextSecondary,
+                    color = if (enabled && !loading) colors.onAccent else colors.textSecondary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.5.sp,
                     letterSpacing = 0.2.sp
@@ -171,7 +263,7 @@ fun PrimaryStudioButton(
 fun AnimatedWaveBars(
     isPlaying: Boolean,
     barCount: Int = 5,
-    color: Color = AwazColors.AccentPrimary
+    color: Color = AwazTheme.colors.accentPrimary
 ) {
     val transition = rememberInfiniteTransition(label = "wave")
     Row(
@@ -207,12 +299,12 @@ fun AnimatedWaveBars(
 @Composable
 fun CleanBadge(
     text: String,
-    color: Color = AwazColors.AccentPrimary
+    color: Color = AwazTheme.colors.accentPrimary
 ) {
     Surface(
-        color = color.copy(alpha = 0.10f),
+        color = color.copy(alpha = 0.12f),
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.22f))
+        border = BorderStroke(1.dp, color.copy(alpha = 0.26f))
     ) {
         Text(
             text = text,

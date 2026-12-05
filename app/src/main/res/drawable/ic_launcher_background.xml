@@ -21,7 +21,6 @@
         </aapt:attr>
     </path>
 
-    <!-- Soft ambient studio glow rings -->
     <path
         android:pathData="M54,54m-42,0a42,42 0,1 1,84 0a42,42 0,1 1,-84 0"
         android:fillColor="#14FFFFFF" />

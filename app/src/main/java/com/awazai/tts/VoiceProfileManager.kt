@@ -7,13 +7,26 @@ import java.io.File
 
 class VoiceProfileManager(private val context: Context) {
 
-    private val prefs = context.getSharedPreferences("awazai_v3_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("awazai_v5_prefs", Context.MODE_PRIVATE)
 
     val profilesDir: File
         get() = File(context.filesDir, "voice_profiles").apply { mkdirs() }
 
     val historyDir: File
         get() = File(context.filesDir, "audio_history").apply { mkdirs() }
+
+    fun isDarkMode(): Boolean = prefs.getBoolean("is_dark_mode", false)
+
+    fun setDarkMode(enabled: Boolean) {
+        prefs.edit().putBoolean("is_dark_mode", enabled).apply()
+    }
+
+    fun getEngineMode(): TtsEngineMode =
+        TtsEngineMode.fromId(prefs.getString("tts_engine_mode", TtsEngineMode.AUTO_SMART.id))
+
+    fun setEngineMode(mode: TtsEngineMode) {
+        prefs.edit().putString("tts_engine_mode", mode.id).apply()
+    }
 
     fun getColabUrl(): String = prefs.getString("colab_url", "") ?: ""
 
@@ -118,6 +131,11 @@ class VoiceProfileManager(private val context: Context) {
             current.remove(target)
             saveHistory(current)
         }
+    }
+
+    fun clearAllHistory() {
+        getHistory().forEach { File(it.filePath).delete() }
+        prefs.edit().putString("history_json", "[]").apply()
     }
 
     private fun saveHistory(list: List<GeneratedAudioItem>) {

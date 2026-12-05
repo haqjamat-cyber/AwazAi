@@ -3,6 +3,7 @@ package com.awazai.tts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -10,22 +11,29 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,21 +42,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -68,6 +86,426 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
+fun AnimatedMenuDrawerOverlay(
+    visible: Boolean,
+    isDarkMode: Boolean,
+    savedCount: Int,
+    onToggleDarkMode: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = AwazTheme.colors
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Dimmed outside backdrop — tapping anywhere outside closes menu smoothly
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(240)),
+            exit = fadeOut(tween(200))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (colors.isDark) 0.62f else 0.36f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+            )
+        }
+
+        // Animated Sliding Menu Panel from Right
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInHorizontally(
+                initialOffsetX = { fullWidth -> fullWidth },
+                animationSpec = tween(300, easing = FastOutSlowInEasing)
+            ) + fadeIn(tween(220)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { fullWidth -> fullWidth },
+                animationSpec = tween(240, easing = FastOutSlowInEasing)
+            ) + fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .width(295.dp)
+                    .fillMaxHeight()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {} // Consume taps inside panel so outside backdrop doesn't close it
+                    ),
+                shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+                color = colors.cardSurface,
+                shadowElevation = 16.dp,
+                border = BorderStroke(1.dp, colors.borderLight)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    // Top Row: AwazAI + Cut (Close X) Button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.brandIconGradient),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "AwazAI",
+                                    color = colors.textPrimary,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Menu",
+                                    color = colors.textSecondary,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+
+                        // Cut (X) Button
+                        Surface(
+                            onClick = onDismiss,
+                            shape = CircleShape,
+                            color = colors.canvasLight,
+                            border = BorderStroke(1.dp, colors.borderLight),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close menu",
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.borderLight)
+
+                    // 1. Dark & Light Mode Toggle Card
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.canvasLight)
+                            .border(1.dp, colors.borderLight, RoundedCornerShape(18.dp))
+                            .clickable { onToggleDarkMode(!isDarkMode) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.accentSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedContent(
+                                targetState = isDarkMode,
+                                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+                                label = "theme_icon"
+                            ) { dark ->
+                                Icon(
+                                    imageVector = if (dark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                    contentDescription = null,
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isDarkMode) "Dark Mode" else "Light Mode",
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isDarkMode) "Dark theme on" else "Clean white on",
+                                color = colors.textSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
+
+                        Switch(
+                            checked = isDarkMode,
+                            onCheckedChange = onToggleDarkMode,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = colors.accentPrimary,
+                                uncheckedThumbColor = colors.textSecondary,
+                                uncheckedTrackColor = colors.surfaceMuted,
+                                uncheckedBorderColor = colors.borderLight
+                            )
+                        )
+                    }
+
+                    // 2. Settings Item directly below Toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.canvasLight)
+                            .border(1.dp, colors.borderLight, RoundedCornerShape(18.dp))
+                            .clickable {
+                                onDismiss()
+                                onOpenSettings()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.accentSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = null,
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Settings",
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Voice engine, reset & storage",
+                                color = colors.textSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
+
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.textSecondary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    // Subtle Footer Info
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.canvasLight)
+                            .border(1.dp, colors.borderLight, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "AwazAI • v5.0",
+                            color = colors.textPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "$savedCount saved audios • 100% Free Neural TTS",
+                            color = colors.textSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsBottomSheet(
+    selectedEngineMode: TtsEngineMode,
+    historyCount: Int,
+    onSelectEngineMode: (TtsEngineMode) -> Unit,
+    onResetTuning: () -> Unit,
+    onClearHistory: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = AwazTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.cardSurface,
+        contentColor = colors.textPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Rounded.Settings, null, tint = colors.accentPrimary)
+                    Text("Settings", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                }
+            }
+
+            Text(
+                text = "VOICE ENGINE MODE",
+                color = colors.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.9.sp
+            )
+
+            TtsEngineMode.entries.forEach { mode ->
+                val isSelected = mode == selectedEngineMode
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isSelected) colors.accentSoft else colors.canvasLight)
+                        .border(
+                            1.dp,
+                            if (isSelected) colors.accentPrimary else colors.borderLight,
+                            RoundedCornerShape(16.dp)
+                        )
+                        .clickable { onSelectEngineMode(mode) }
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = mode.title,
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = mode.subtitle,
+                            color = colors.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (isSelected) {
+                        Icon(Icons.Rounded.CheckCircle, null, tint = colors.accentPrimary)
+                    }
+                }
+            }
+
+            HorizontalDivider(color = colors.borderLight)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        onResetTuning()
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.canvasLight,
+                    border = BorderStroke(1.dp, colors.borderLight)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, null, tint = colors.accentPrimary, modifier = Modifier.size(19.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Reset Tuning", color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        onClearHistory()
+                        onDismiss()
+                    },
+                    enabled = historyCount > 0,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (historyCount > 0) colors.roseSoft else colors.canvasLight,
+                    border = BorderStroke(1.dp, if (historyCount > 0) colors.roseError.copy(alpha = 0.4f) else colors.borderLight)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeleteSweep,
+                            null,
+                            tint = if (historyCount > 0) colors.roseError else colors.textMuted,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            "Clear Library ($historyCount)",
+                            color = if (historyCount > 0) colors.roseError else colors.textMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AnimatedSelectorTrigger(
     label: String,
     valueTitle: String,
@@ -78,13 +516,14 @@ fun AnimatedSelectorTrigger(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = AwazTheme.colors
     val rotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "chevron_rot"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isExpanded) AwazColors.AccentPrimary else AwazColors.BorderLight,
+        targetValue = if (isExpanded) colors.accentPrimary else colors.borderLight,
         animationSpec = tween(220),
         label = "trigger_border"
     )
@@ -92,7 +531,7 @@ fun AnimatedSelectorTrigger(
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = label.uppercase(),
-            color = AwazColors.TextSecondary,
+            color = colors.textSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.9.sp,
@@ -102,7 +541,7 @@ fun AnimatedSelectorTrigger(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(AwazColors.CanvasLight)
+                .background(colors.canvasLight)
                 .border(1.dp, borderColor, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 13.dp, vertical = 12.dp),
@@ -112,13 +551,13 @@ fun AnimatedSelectorTrigger(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(AwazColors.AccentSoft),
+                    .background(colors.accentSoft),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = AwazColors.AccentPrimary,
+                    tint = colors.accentPrimary,
                     modifier = Modifier.size(21.dp)
                 )
             }
@@ -138,7 +577,7 @@ fun AnimatedSelectorTrigger(
                     ) {
                         Text(
                             text = title,
-                            color = AwazColors.TextPrimary,
+                            color = colors.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -150,7 +589,7 @@ fun AnimatedSelectorTrigger(
                     }
                     Text(
                         text = sub,
-                        color = AwazColors.TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -161,7 +600,7 @@ fun AnimatedSelectorTrigger(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = "Open selector",
-                tint = AwazColors.TextSecondary,
+                tint = colors.textSecondary,
                 modifier = Modifier
                     .size(24.dp)
                     .rotate(rotation)
@@ -178,6 +617,7 @@ fun LanguageSelectorSheet(
     onSelect: (LanguageOption) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = AwazTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
 
@@ -191,8 +631,8 @@ fun LanguageSelectorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AwazColors.PureWhite,
-        contentColor = AwazColors.TextPrimary,
+        containerColor = colors.cardSurface,
+        contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -207,11 +647,11 @@ fun LanguageSelectorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Rounded.Language, null, tint = AwazColors.AccentPrimary)
-                    Text("Language Chunein", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AwazColors.TextPrimary)
+                    Icon(Icons.Rounded.Language, null, tint = colors.accentPrimary)
+                    Text("Language Chunein", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, "Close", tint = AwazColors.TextSecondary)
+                    Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
                 }
             }
 
@@ -220,17 +660,17 @@ fun LanguageSelectorSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search language (Hindi, Urdu, Arabic...)", color = AwazColors.TextMuted, fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = AwazColors.TextSecondary) },
+                placeholder = { Text("Search language (Hindi, Urdu, Arabic...)", color = colors.textMuted, fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = colors.textSecondary) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AwazColors.AccentPrimary,
-                    unfocusedBorderColor = AwazColors.BorderLight,
-                    focusedContainerColor = AwazColors.CanvasLight,
-                    unfocusedContainerColor = AwazColors.CanvasLight,
-                    focusedTextColor = AwazColors.TextPrimary,
-                    unfocusedTextColor = AwazColors.TextPrimary
+                    focusedBorderColor = colors.accentPrimary,
+                    unfocusedBorderColor = colors.borderLight,
+                    focusedContainerColor = colors.canvasLight,
+                    unfocusedContainerColor = colors.canvasLight,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -247,11 +687,11 @@ fun LanguageSelectorSheet(
                 items(filtered, key = { it.code }) { lang ->
                     val isSelected = lang.code == selected.code
                     val bg by animateColorAsState(
-                        if (isSelected) AwazColors.AccentSoft else AwazColors.CanvasLight,
+                        if (isSelected) colors.accentSoft else colors.canvasLight,
                         label = "lang_bg"
                     )
                     val border by animateColorAsState(
-                        if (isSelected) AwazColors.AccentPrimary else AwazColors.BorderLight,
+                        if (isSelected) colors.accentPrimary else colors.borderLight,
                         label = "lang_border"
                     )
                     Row(
@@ -272,29 +712,29 @@ fun LanguageSelectorSheet(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isSelected) AwazColors.AccentPrimary else AwazColors.PureWhite
+                                    if (isSelected) colors.accentPrimary else colors.cardSurface
                                 )
                                 .border(
                                     1.dp,
-                                    if (isSelected) AwazColors.AccentPrimary else AwazColors.BorderLight,
+                                    if (isSelected) colors.accentPrimary else colors.borderLight,
                                     CircleShape
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = lang.tag,
-                                color = if (isSelected) AwazColors.PureWhite else AwazColors.AccentPrimary,
+                                color = if (isSelected) colors.onAccent else colors.accentPrimary,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 12.sp
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(lang.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AwazColors.TextPrimary)
-                            Text(lang.nativeName, fontSize = 12.sp, color = AwazColors.TextSecondary)
+                            Text(lang.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colors.textPrimary)
+                            Text(lang.nativeName, fontSize = 12.sp, color = colors.textSecondary)
                         }
                         AnimatedVisibility(visible = isSelected, enter = scaleIn() + fadeIn()) {
-                            Icon(Icons.Rounded.CheckCircle, null, tint = AwazColors.AccentPrimary)
+                            Icon(Icons.Rounded.CheckCircle, null, tint = colors.accentPrimary)
                         }
                     }
                 }
@@ -312,6 +752,7 @@ fun VoiceSelectorSheet(
     onSelect: (NeuralVoice) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = AwazTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var genderFilter by remember { mutableStateOf<VoiceGender?>(null) }
 
@@ -322,8 +763,8 @@ fun VoiceSelectorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AwazColors.PureWhite,
-        contentColor = AwazColors.TextPrimary,
+        containerColor = colors.cardSurface,
+        contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -338,14 +779,14 @@ fun VoiceSelectorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Rounded.RecordVoiceOver, null, tint = AwazColors.AccentPrimary)
+                    Icon(Icons.Rounded.RecordVoiceOver, null, tint = colors.accentPrimary)
                     Column {
-                        Text("$languageName Voices", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AwazColors.TextPrimary)
-                        Text("${voices.size} Male & Female Neural Voices", fontSize = 12.sp, color = AwazColors.TextSecondary)
+                        Text("$languageName Voices", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Text("${voices.size} Male & Female Neural Voices", fontSize = 12.sp, color = colors.textSecondary)
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, "Close", tint = AwazColors.TextSecondary)
+                    Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
                 }
             }
 
@@ -358,21 +799,21 @@ fun VoiceSelectorSheet(
                 FilterPill(
                     label = "All (${voices.size})",
                     selected = genderFilter == null,
-                    accentColor = AwazColors.AccentPrimary,
+                    accentColor = colors.accentPrimary,
                     modifier = Modifier.weight(1f)
                 ) { genderFilter = null }
 
                 FilterPill(
                     label = "Female (${voices.count { it.gender == VoiceGender.FEMALE }})",
                     selected = genderFilter == VoiceGender.FEMALE,
-                    accentColor = AwazColors.FemaleAccent,
+                    accentColor = colors.femaleAccent,
                     modifier = Modifier.weight(1f)
                 ) { genderFilter = VoiceGender.FEMALE }
 
                 FilterPill(
                     label = "Male (${voices.count { it.gender == VoiceGender.MALE }})",
                     selected = genderFilter == VoiceGender.MALE,
-                    accentColor = AwazColors.MaleAccent,
+                    accentColor = colors.maleAccent,
                     modifier = Modifier.weight(1f)
                 ) { genderFilter = VoiceGender.MALE }
             }
@@ -388,9 +829,9 @@ fun VoiceSelectorSheet(
             ) {
                 items(filtered, key = { it.shortName }) { voice ->
                     val isSelected = voice.shortName == selected.shortName
-                    val genderColor = if (voice.gender == VoiceGender.FEMALE) AwazColors.FemaleAccent else AwazColors.MaleAccent
+                    val genderColor = if (voice.gender == VoiceGender.FEMALE) colors.femaleAccent else colors.maleAccent
                     val borderColor by animateColorAsState(
-                        if (isSelected) AwazColors.AccentPrimary else AwazColors.BorderLight,
+                        if (isSelected) colors.accentPrimary else colors.borderLight,
                         label = "voice_border"
                     )
 
@@ -399,7 +840,7 @@ fun VoiceSelectorSheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(
-                                if (isSelected) AwazColors.AccentSoft else AwazColors.CanvasLight
+                                if (isSelected) colors.accentSoft else colors.canvasLight
                             )
                             .border(1.dp, borderColor, RoundedCornerShape(16.dp))
                             .clickable {
@@ -413,7 +854,7 @@ fun VoiceSelectorSheet(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(genderColor.copy(alpha = 0.12f)),
+                                .background(genderColor.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -435,23 +876,23 @@ fun VoiceSelectorSheet(
                                     text = voice.displayName,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
-                                    color = AwazColors.TextPrimary
+                                    color = colors.textPrimary
                                 )
                                 CleanBadge(
                                     text = if (voice.isMultilingual) "PRO HD" else voice.gender.label.uppercase(),
-                                    color = if (voice.isMultilingual) AwazColors.AccentPrimary else genderColor
+                                    color = if (voice.isMultilingual) colors.accentPrimary else genderColor
                                 )
                             }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "${voice.gender.label} • ${voice.style}",
                                 fontSize = 12.sp,
-                                color = AwazColors.TextSecondary
+                                color = colors.textSecondary
                             )
                         }
 
                         AnimatedVisibility(visible = isSelected, enter = scaleIn() + fadeIn()) {
-                            Icon(Icons.Rounded.CheckCircle, null, tint = AwazColors.AccentPrimary)
+                            Icon(Icons.Rounded.CheckCircle, null, tint = colors.accentPrimary)
                         }
                     }
                 }
@@ -467,13 +908,14 @@ fun CloneModelSelectorSheet(
     onSelect: (CloneBackend) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = AwazTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AwazColors.PureWhite,
-        contentColor = AwazColors.TextPrimary,
+        containerColor = colors.cardSurface,
+        contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -489,11 +931,11 @@ fun CloneModelSelectorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Rounded.Memory, null, tint = AwazColors.AccentPrimary)
-                    Text("Voice Clone Model Chunein", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AwazColors.TextPrimary)
+                    Icon(Icons.Rounded.Memory, null, tint = colors.accentPrimary)
+                    Text("Voice Clone Model Chunein", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, "Close", tint = AwazColors.TextSecondary)
+                    Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
                 }
             }
 
@@ -504,11 +946,11 @@ fun CloneModelSelectorSheet(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .background(
-                            if (isSelected) AwazColors.AccentSoft else AwazColors.CanvasLight
+                            if (isSelected) colors.accentSoft else colors.canvasLight
                         )
                         .border(
                             1.dp,
-                            if (isSelected) AwazColors.AccentPrimary else AwazColors.BorderLight,
+                            if (isSelected) colors.accentPrimary else colors.borderLight,
                             RoundedCornerShape(18.dp)
                         )
                         .clickable {
@@ -522,11 +964,11 @@ fun CloneModelSelectorSheet(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(AwazColors.PureWhite)
-                            .border(1.dp, AwazColors.BorderLight, RoundedCornerShape(12.dp)),
+                            .background(colors.cardSurface)
+                            .border(1.dp, colors.borderLight, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, null, tint = AwazColors.AccentPrimary)
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = colors.accentPrimary)
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -534,17 +976,17 @@ fun CloneModelSelectorSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(model.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AwazColors.TextPrimary)
+                            Text(model.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colors.textPrimary)
                             CleanBadge(
                                 text = model.badge,
-                                color = if (model == CloneBackend.COLAB_ULTRA) AwazColors.Emerald else AwazColors.AccentPrimary
+                                color = if (model == CloneBackend.COLAB_ULTRA) colors.emerald else colors.accentPrimary
                             )
                         }
                         Spacer(modifier = Modifier.height(3.dp))
-                        Text(model.subtitle, fontSize = 12.sp, color = AwazColors.TextSecondary)
+                        Text(model.subtitle, fontSize = 12.sp, color = colors.textSecondary)
                     }
                     if (isSelected) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = AwazColors.AccentPrimary)
+                        Icon(Icons.Rounded.CheckCircle, null, tint = colors.accentPrimary)
                     }
                 }
             }
@@ -560,17 +1002,18 @@ private fun FilterPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val colors = AwazTheme.colors
     Surface(
         onClick = onClick,
         modifier = modifier.height(38.dp),
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) accentColor.copy(alpha = 0.12f) else AwazColors.CanvasLight,
-        border = BorderStroke(1.dp, if (selected) accentColor else AwazColors.BorderLight)
+        color = if (selected) accentColor.copy(alpha = 0.14f) else colors.canvasLight,
+        border = BorderStroke(1.dp, if (selected) accentColor else colors.borderLight)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = if (selected) accentColor else AwazColors.TextSecondary,
+                color = if (selected) accentColor else colors.textSecondary,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 12.sp
             )

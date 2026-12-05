@@ -74,7 +74,7 @@ class VoiceCloneEngine {
 
         if (activeUrl.isBlank()) {
             throw IllegalArgumentException(
-                "Colab Server URL khaali hai! Colab notebook chalakar Cloudflare URL yahan paste karein, ya Free HF Model chunein."
+                "Colab Server URL khaali hai! Colab notebook chalakar URL paste karein, ya Free HF Model chunein."
             )
         }
 
@@ -139,7 +139,7 @@ class VoiceCloneEngine {
             .post(multipart)
             .build()
 
-        onProgress("Aapki exact awaaz clone ho rahi hai (Unlimited Engine)...")
+        onProgress("Aapki exact awaaz clone ho rahi hai...")
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 val errBody = resp.body?.string()?.take(220).orEmpty()
@@ -178,6 +178,8 @@ class VoiceCloneEngine {
             put("meta", JSONObject().put("_type", "gradio.FileData"))
         }
 
+        val discovered = discoverGradioEndpoints(baseUrl)
+
         val (candidateEndpoints, payloadData) = when (backend) {
             CloneBackend.HF_CHATTERBOX -> {
                 val cfgWeight = (0.35f + voiceSimilarity.coerceIn(0f, 1f) * 0.50f).toDouble()
@@ -191,7 +193,7 @@ class VoiceCloneEngine {
                     put(0)
                     put(cfgWeight)
                 }
-                listOf("generate_tts_audio", "generate", "predict") to data
+                (listOf("generate_tts_audio", "generate", "predict") + discovered).distinct() to data
             }
 
             CloneBackend.HF_INDICF5 -> {
@@ -203,7 +205,7 @@ class VoiceCloneEngine {
                     put(fileDataObj)
                     put(refText)
                 }
-                listOf("synthesize_speech", "generate", "predict") to data
+                (listOf("synthesize_speech", "generate", "predict") + discovered).distinct() to data
             }
 
             CloneBackend.HF_XTTS -> {
@@ -217,7 +219,7 @@ class VoiceCloneEngine {
                     put(false)
                     put(true)
                 }
-                listOf("predict", "generate") to data
+                (listOf("predict", "generate") + discovered).distinct() to data
             }
 
             CloneBackend.COLAB_ULTRA -> error("Handled separately")
@@ -239,6 +241,30 @@ class VoiceCloneEngine {
         outputFile.parentFile?.mkdirs()
         FileOutputStream(outputFile).use { it.write(audioBytes) }
         return outputFile
+    }
+
+    private fun discoverGradioEndpoints(baseUrl: String): List<String> {
+        val out = mutableListOf<String>()
+        for (infoUrl in listOf("$baseUrl/gradio_api/info", "$baseUrl/info")) {
+            try {
+                client.newCall(Request.Builder().url(infoUrl).get().build()).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val named = json.optJSONObject("named_endpoints")
+                        if (named != null) {
+                            val keys = named.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next().removePrefix("/")
+                                if (k.isNotBlank()) out.add(k)
+                            }
+                        }
+                        if (out.isNotEmpty()) return out
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return out
     }
 
     private fun uploadToGradio(baseUrl: String, file: File): String {
@@ -264,7 +290,7 @@ class VoiceCloneEngine {
                 }
             }
         }
-        throw IllegalStateException("Audio upload fail ($lastErr). Space sleep mode mein ho sakta hai — Colab Ultra-HD use karein.")
+        throw IllegalStateException("Audio upload fail ($lastErr). Free HF Space abhi busy/sleep par hai — Colab Ultra-HD Server chunein.")
     }
 
     private fun startGradioCall(
@@ -328,7 +354,7 @@ class VoiceCloneEngine {
                         val payload = line.removePrefix("data:").trim()
                         if (currentEvent == "error") {
                             throw IllegalStateException(
-                                "HF Space error (GPU quota ya busy): ${payload.take(180)}. Unlimited cloning ke liye Colab Ultra-HD use karein."
+                                "HF Space busy (GPU quota): ${payload.take(160)}. Unlimited cloning ke liye Colab Ultra-HD use karein."
                             )
                         }
                         if (currentEvent == "complete") {
@@ -405,7 +431,7 @@ class VoiceCloneEngine {
             }
         }
         throw IllegalStateException(
-            "Generated audio download fail (HTTP $lastCode). HF Space ka file link expire/block ho gaya — Colab Ultra-HD Server par 100% bina error chalega."
+            "Generated audio download fail (HTTP $lastCode). HF Space ka file link expire ho gaya — Colab Ultra-HD Server par 100% bina error chalega."
         )
     }
 

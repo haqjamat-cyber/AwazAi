@@ -5,33 +5,21 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Crisp Balanced 5-Bar AI Studio Soundwave (Centered within 72dp safe zone) -->
-    <!-- Bar 1 (Far Left) -->
     <path
         android:fillColor="#C7D2FE"
         android:pathData="M32,46 A3,3 0 0 1 38,46 L38,62 A3,3 0 0 1 32,62 Z" />
-
-    <!-- Bar 2 (Mid Left) -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M41.5,37 A3,3 0 0 1 47.5,37 L47.5,71 A3,3 0 0 1 41.5,71 Z" />
-
-    <!-- Bar 3 (Center Peak) -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M51,30 A3,3 0 0 1 57,30 L57,78 A3,3 0 0 1 51,78 Z" />
-
-    <!-- Bar 4 (Mid Right) -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M60.5,39 A3,3 0 0 1 66.5,39 L66.5,69 A3,3 0 0 1 60.5,69 Z" />
-
-    <!-- Bar 5 (Far Right) -->
     <path
         android:fillColor="#C7D2FE"
         android:pathData="M70,47 A3,3 0 0 1 76,47 L76,61 A3,3 0 0 1 70,61 Z" />
-
-    <!-- Subtle Golden AI Spark Star (Top Right) -->
     <path
         android:fillColor="#FDE047"
         android:pathData="M74,27 L75.6,31.4 L80,33 L75.6,34.6 L74,39 L72.4,34.6 L68,33 L72.4,31.4 Z" />
