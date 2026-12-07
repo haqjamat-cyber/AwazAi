@@ -18,6 +18,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,25 +43,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -94,8 +99,8 @@ import androidx.compose.ui.unit.sp
 fun AnimatedMenuDrawerOverlay(
     visible: Boolean,
     isDarkMode: Boolean,
-    savedCount: Int,
-    activeApisCount: Int,
+    savedVoicesCount: Int,
+    savedAudiosCount: Int,
     onToggleDarkMode: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
@@ -134,7 +139,7 @@ fun AnimatedMenuDrawerOverlay(
         ) {
             Surface(
                 modifier = Modifier
-                    .width(298.dp)
+                    .width(296.dp)
                     .fillMaxHeight()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -154,6 +159,7 @@ fun AnimatedMenuDrawerOverlay(
                         .padding(horizontal = 20.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    // Header with Cut (X) Button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -185,7 +191,7 @@ fun AnimatedMenuDrawerOverlay(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Text(
-                                    text = "Menu",
+                                    text = "Voice Cloning",
                                     color = colors.textSecondary,
                                     fontSize = 11.5.sp
                                 )
@@ -273,7 +279,7 @@ fun AnimatedMenuDrawerOverlay(
                         )
                     }
 
-                    // 2. Settings (Engine + API Keys + Storage)
+                    // 2. Settings (Directly below Toggle)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -305,22 +311,14 @@ fun AnimatedMenuDrawerOverlay(
                         Spacer(modifier = Modifier.width(12.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Settings",
-                                    color = colors.textPrimary,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (activeApisCount > 0) {
-                                    CleanBadge("$activeApisCount API", colors.emerald)
-                                }
-                            }
                             Text(
-                                text = "API keys, voice engine & storage",
+                                text = "Settings",
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Clone engine, HF token & storage",
                                 color = colors.textSecondary,
                                 fontSize = 11.5.sp
                             )
@@ -345,13 +343,13 @@ fun AnimatedMenuDrawerOverlay(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "AwazAI • v6.0",
+                            text = "AwazAI • v7.0",
                             color = colors.textPrimary,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "$savedCount saved audios • Full-Script Audio Stitcher",
+                            text = "$savedVoicesCount saved voices • $savedAudiosCount generated audios",
                             color = colors.textSecondary,
                             fontSize = 11.sp
                         )
@@ -364,12 +362,16 @@ fun AnimatedMenuDrawerOverlay(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsBottomSheet(
-    selectedEngineMode: TtsEngineMode,
-    apiCredentials: ApiCredentials,
+fun CloneSettingsSheet(
+    selectedBackend: CloneBackend,
+    hfToken: String,
+    colabUrl: String,
+    makhrajGuardEnabled: Boolean,
     historyCount: Int,
-    onSelectEngineMode: (TtsEngineMode) -> Unit,
-    onSaveApiCredentials: (ApiCredentials) -> Unit,
+    onSelectBackend: (CloneBackend) -> Unit,
+    onSaveSettings: (String, String) -> Unit,
+    onToggleMakhrajGuard: (Boolean) -> Unit,
+    onTestColabUrl: (String) -> Unit,
     onResetTuning: () -> Unit,
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit
@@ -377,12 +379,8 @@ fun SettingsBottomSheet(
     val colors = AwazTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var elKey by remember(apiCredentials) { mutableStateOf(apiCredentials.elevenLabsKey) }
-    var elVoiceId by remember(apiCredentials) { mutableStateOf(apiCredentials.elevenLabsVoiceId) }
-    var sarvamKey by remember(apiCredentials) { mutableStateOf(apiCredentials.sarvamApiKey) }
-    var fishKey by remember(apiCredentials) { mutableStateOf(apiCredentials.fishApiKey) }
-    var fishRefId by remember(apiCredentials) { mutableStateOf(apiCredentials.fishReferenceId) }
-    var hfToken by remember(apiCredentials) { mutableStateOf(apiCredentials.hfToken) }
+    var tokenDraft by remember(hfToken) { mutableStateOf(hfToken) }
+    var colabDraft by remember(colabUrl) { mutableStateOf(colabUrl) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -417,16 +415,43 @@ fun SettingsBottomSheet(
                 }
             }
 
+            // Makhraj Guard Setting
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.canvasLight)
+                    .border(1.dp, colors.borderLight, RoundedCornerShape(16.dp))
+                    .clickable { onToggleMakhrajGuard(!makhrajGuardEnabled) }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Verified, null, tint = colors.emerald, modifier = Modifier.size(22.dp))
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Makhraj Guard (Crisp Pronunciation)", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text("Arabic harakaat, Urdu/Hindi nukta aur saaf pause auto-protect", color = colors.textSecondary, fontSize = 11.5.sp)
+                }
+                Switch(
+                    checked = makhrajGuardEnabled,
+                    onCheckedChange = onToggleMakhrajGuard,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = colors.emerald
+                    )
+                )
+            }
+
             Text(
-                text = "VOICE ENGINE MODE",
+                text = "CLONE AI MODEL",
                 color = colors.textSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.9.sp
             )
 
-            TtsEngineMode.entries.forEach { mode ->
-                val isSelected = mode == selectedEngineMode
+            CloneBackend.entries.forEach { model ->
+                val isSelected = model == selectedBackend
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -437,7 +462,7 @@ fun SettingsBottomSheet(
                             if (isSelected) colors.accentPrimary else colors.borderLight,
                             RoundedCornerShape(16.dp)
                         )
-                        .clickable { onSelectEngineMode(mode) }
+                        .clickable { onSelectBackend(model) }
                         .padding(13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -446,27 +471,14 @@ fun SettingsBottomSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = mode.title,
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp
-                            )
+                            Text(model.title, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                             CleanBadge(
-                                text = mode.badge,
-                                color = if (mode == TtsEngineMode.ELEVENLABS_API || mode == TtsEngineMode.SARVAM_API || mode == TtsEngineMode.FISH_AUDIO_API) {
-                                    colors.emerald
-                                } else {
-                                    colors.accentPrimary
-                                }
+                                text = model.badge,
+                                color = if (model == CloneBackend.AUTO_SMART || model == CloneBackend.HF_CHATTERBOX) colors.emerald else colors.accentPrimary
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = mode.subtitle,
-                            color = colors.textSecondary,
-                            fontSize = 11.5.sp
-                        )
+                        Text(model.subtitle, color = colors.textSecondary, fontSize = 11.5.sp)
                     }
                     if (isSelected) {
                         Icon(Icons.Rounded.CheckCircle, null, tint = colors.accentPrimary)
@@ -476,108 +488,94 @@ fun SettingsBottomSheet(
 
             HorizontalDivider(color = colors.borderLight)
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Free Hugging Face Token (Optional — boosts daily GPU quota)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.canvasLight)
+                    .border(1.dp, colors.borderLight, RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.Key, null, tint = colors.accentPrimary, modifier = Modifier.size(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.Key, null, tint = colors.accentPrimary, modifier = Modifier.size(16.dp))
+                        Text("Hugging Face Token (Optional)", color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    CleanBadge(
+                        text = if (tokenDraft.isNotBlank()) "ACTIVE" else "DAILY QUOTA",
+                        color = if (tokenDraft.isNotBlank()) colors.emerald else colors.accentPrimary
+                    )
+                }
                 Text(
-                    text = "HUMAN AI API KEYS (OPTIONAL)",
-                    color = colors.textSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.9.sp
+                    "Free HF account token daalne se daily GPU limit badh jati hai (agle din auto-reset).",
+                    color = colors.textMuted,
+                    fontSize = 11.sp
+                )
+                OutlinedTextField(
+                    value = tokenDraft,
+                    onValueChange = { tokenDraft = it },
+                    placeholder = { Text("hf_...", color = colors.textMuted, fontSize = 12.5.sp) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accentPrimary,
+                        unfocusedBorderColor = colors.borderLight,
+                        focusedContainerColor = colors.cardSurface,
+                        unfocusedContainerColor = colors.cardSurface,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            Text(
-                text = "Apni free API key yahan save karein — Auto Smart mode mein app apne aap realistic human voices use karega.",
-                color = colors.textMuted,
-                fontSize = 11.5.sp
-            )
-
-            // ElevenLabs API Key
-            ApiKeyInputCard(
-                title = "ElevenLabs API Key",
-                badge = if (elKey.isNotBlank()) "ACTIVE" else "10K/MO FREE",
-                badgeColor = if (elKey.isNotBlank()) colors.emerald else colors.accentPrimary,
-                value = elKey,
-                placeholder = "sk_...",
-                isSecret = true,
-                onValueChange = { elKey = it }
-            )
-
-            if (elKey.isNotBlank()) {
-                ApiKeyInputCard(
-                    title = "ElevenLabs Custom Voice ID (Optional)",
-                    badge = "AUTO IF EMPTY",
-                    badgeColor = colors.textSecondary,
-                    value = elVoiceId,
-                    placeholder = "Khali chhodein ya Voice ID daalein",
-                    isSecret = false,
-                    onValueChange = { elVoiceId = it }
-                )
+            if (selectedBackend == CloneBackend.COLAB_CUSTOM || colabDraft.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.canvasLight)
+                        .border(1.dp, colors.borderLight, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Custom / Colab Server URL (Optional)", color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = colabDraft,
+                        onValueChange = { colabDraft = it },
+                        placeholder = { Text("https://xxxx.trycloudflare.com", color = colors.textMuted, fontSize = 12.5.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        trailingIcon = {
+                            IconButton(onClick = { onTestColabUrl(colabDraft) }) {
+                                Icon(Icons.Rounded.CloudDone, "Test", tint = colors.emerald)
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.accentPrimary,
+                            unfocusedBorderColor = colors.borderLight,
+                            focusedContainerColor = colors.cardSurface,
+                            unfocusedContainerColor = colors.cardSurface,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
-
-            // Sarvam AI API Key
-            ApiKeyInputCard(
-                title = "Sarvam AI API Key (Indian Voices)",
-                badge = if (sarvamKey.isNotBlank()) "ACTIVE" else "HINDI/DESI",
-                badgeColor = if (sarvamKey.isNotBlank()) colors.emerald else colors.accentPrimary,
-                value = sarvamKey,
-                placeholder = "Sarvam subscription key paste karein",
-                isSecret = true,
-                onValueChange = { sarvamKey = it }
-            )
-
-            // Fish Audio API Key
-            ApiKeyInputCard(
-                title = "Fish Audio API Key",
-                badge = if (fishKey.isNotBlank()) "ACTIVE" else "8K/MO FREE",
-                badgeColor = if (fishKey.isNotBlank()) colors.emerald else colors.accentPrimary,
-                value = fishKey,
-                placeholder = "Fish Audio Bearer key paste karein",
-                isSecret = true,
-                onValueChange = { fishKey = it }
-            )
-
-            if (fishKey.isNotBlank()) {
-                ApiKeyInputCard(
-                    title = "Fish Audio Model / Voice ID (Optional)",
-                    badge = "CUSTOM VOICE",
-                    badgeColor = colors.textSecondary,
-                    value = fishRefId,
-                    placeholder = "fish.audio voice model ID",
-                    isSecret = false,
-                    onValueChange = { fishRefId = it }
-                )
-            }
-
-            // Hugging Face Free Token (Daily Reset Quota!)
-            ApiKeyInputCard(
-                title = "Hugging Face Token (Free Daily Quota)",
-                badge = if (hfToken.isNotBlank()) "ACTIVE" else "DAILY RESET",
-                badgeColor = if (hfToken.isNotBlank()) colors.emerald else colors.accentPrimary,
-                value = hfToken,
-                placeholder = "hf_... (Voice Clone & Kokoro ke liye)",
-                isSecret = true,
-                onValueChange = { hfToken = it }
-            )
 
             PrimaryActionButton(
-                text = "Save API Keys",
+                text = "Save Settings",
                 leadingIcon = { Icon(Icons.Rounded.Save, null, tint = colors.onAccent, modifier = Modifier.size(19.dp)) },
                 onClick = {
-                    onSaveApiCredentials(
-                        ApiCredentials(
-                            elevenLabsKey = elKey.trim(),
-                            elevenLabsVoiceId = elVoiceId.trim(),
-                            sarvamApiKey = sarvamKey.trim(),
-                            fishApiKey = fishKey.trim(),
-                            fishReferenceId = fishRefId.trim(),
-                            hfToken = hfToken.trim()
-                        )
-                    )
+                    onSaveSettings(tokenDraft.trim(), colabDraft.trim())
                     onDismiss()
                 }
             )
@@ -647,56 +645,284 @@ fun SettingsBottomSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ApiKeyInputCard(
-    title: String,
-    badge: String,
-    badgeColor: Color,
-    value: String,
-    placeholder: String,
-    isSecret: Boolean,
-    onValueChange: (String) -> Unit
+fun VoiceVaultPickerSheet(
+    profiles: List<VoiceProfile>,
+    selectedProfile: VoiceProfile?,
+    onSelect: (VoiceProfile) -> Unit,
+    onPreview: (VoiceProfile) -> Unit,
+    onAddNewClick: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val colors = AwazTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.canvasLight)
-            .border(1.dp, colors.borderLight, RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = title,
-                color = colors.textPrimary,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold
-            )
-            CleanBadge(text = badge, color = badgeColor)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var search by remember { mutableStateOf("") }
+
+    val filtered = remember(search, profiles) {
+        if (search.isBlank()) profiles
+        else profiles.filter {
+            it.name.contains(search, true) || it.tag.contains(search, true)
         }
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            placeholder = { Text(placeholder, color = colors.textMuted, fontSize = 12.5.sp) },
-            singleLine = true,
-            visualTransformation = if (isSecret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-            shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = colors.accentPrimary,
-                unfocusedBorderColor = colors.borderLight,
-                focusedContainerColor = colors.cardSurface,
-                unfocusedContainerColor = colors.cardSurface,
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.cardSurface,
+        contentColor = colors.textPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Rounded.RecordVoiceOver, null, tint = colors.accentPrimary)
+                    Column {
+                        Text("Saved Voices (${profiles.size})", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Text("Kisi bhi saved awaaz ko 1 tap mein chunein", fontSize = 12.sp, color = colors.textSecondary)
+                    }
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (profiles.size > 3) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("Search saved voice...", color = colors.textMuted, fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = colors.textSecondary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accentPrimary,
+                        unfocusedBorderColor = colors.borderLight,
+                        focusedContainerColor = colors.canvasLight,
+                        unfocusedContainerColor = colors.canvasLight,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 390.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 12.dp)
+            ) {
+                items(filtered, key = { it.id }) { prof ->
+                    val isSel = selectedProfile?.id == prof.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSel) colors.accentSoft else colors.canvasLight)
+                            .border(1.dp, if (isSel) colors.accentPrimary else colors.borderLight, RoundedCornerShape(16.dp))
+                            .clickable {
+                                onSelect(prof)
+                                onDismiss()
+                            }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(if (isSel) colors.accentPrimary else colors.cardSurface)
+                                .border(1.dp, if (isSel) colors.accentPrimary else colors.borderLight, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Mic,
+                                null,
+                                tint = if (isSel) colors.onAccent else colors.accentPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    prof.name,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                CleanBadge(prof.tag, colors.accentPrimary)
+                            }
+                            Text(
+                                "${prof.durationSec}s • ${if (prof.isCleanedHd) "Clean 24kHz HD" else "Original Audio"}",
+                                color = colors.textSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        IconButton(onClick = { onPreview(prof) }) {
+                            Icon(Icons.Rounded.PlayArrow, "Preview", tint = colors.accentPrimary)
+                        }
+                        if (isSel) {
+                            Icon(Icons.Rounded.CheckCircle, null, tint = colors.accentPrimary)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            PrimaryActionButton(
+                text = "Add New Voice to Vault",
+                leadingIcon = { Icon(Icons.Rounded.Add, null, tint = colors.onAccent) },
+                onClick = {
+                    onDismiss()
+                    onAddNewClick()
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditVoiceProfileSheet(
+    profile: VoiceProfile,
+    onSave: (String, String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = AwazTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember(profile) { mutableStateOf(profile.name) }
+    var tag by remember(profile) { mutableStateOf(profile.tag) }
+    var transcript by remember(profile) { mutableStateOf(profile.sampleTranscript) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.cardSurface,
+        contentColor = colors.textPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Rounded.Edit, null, tint = colors.accentPrimary)
+                    Text("Voice Details Edit Karein", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                }
+            }
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Voice ka Naam") },
+                placeholder = { Text("Jaise: Meri Awaaz, Qari Sahab, Story Voice") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accentPrimary,
+                    unfocusedBorderColor = colors.borderLight,
+                    focusedContainerColor = colors.canvasLight,
+                    unfocusedContainerColor = colors.canvasLight,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text(
+                "CATEGORY TAG",
+                color = colors.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VoiceCatalog.voiceTags.forEach { t ->
+                    val sel = t == tag
+                    Surface(
+                        onClick = { tag = t },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (sel) colors.accentSoft else colors.canvasLight,
+                        border = BorderStroke(1.dp, if (sel) colors.accentPrimary else colors.borderLight)
+                    ) {
+                        Text(
+                            text = t,
+                            color = if (sel) colors.accentPrimary else colors.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = transcript,
+                onValueChange = { transcript = it },
+                label = { Text("Reference Audio Transcript (Optional)") },
+                placeholder = { Text("Is sample audio mein kya bola gaya hai (IndicF5 accuracy ke liye)") },
+                minLines = 2,
+                maxLines = 4,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accentPrimary,
+                    unfocusedBorderColor = colors.borderLight,
+                    focusedContainerColor = colors.canvasLight,
+                    unfocusedContainerColor = colors.canvasLight,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            PrimaryActionButton(
+                text = "Save Voice Profile",
+                leadingIcon = { Icon(Icons.Rounded.Save, null, tint = colors.onAccent, modifier = Modifier.size(19.dp)) },
+                onClick = {
+                    onSave(name, tag, transcript)
+                    onDismiss()
+                }
+            )
+        }
     }
 }
 
@@ -843,7 +1069,7 @@ fun LanguageSelectorSheet(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Rounded.Language, null, tint = colors.accentPrimary)
-                    Text("Language Chunein", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                    Text("Script Language Chunein", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
@@ -940,164 +1166,6 @@ fun LanguageSelectorSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VoiceSelectorSheet(
-    voices: List<NeuralVoice>,
-    selected: NeuralVoice,
-    languageName: String,
-    onSelect: (NeuralVoice) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colors = AwazTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var genderFilter by remember { mutableStateOf<VoiceGender?>(null) }
-
-    val filtered = remember(voices, genderFilter) {
-        if (genderFilter == null) voices else voices.filter { it.gender == genderFilter }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.cardSurface,
-        contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Rounded.RecordVoiceOver, null, tint = colors.accentPrimary)
-                    Column {
-                        Text("$languageName Voices", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                        Text("${voices.size} Male & Female Neural Voices", fontSize = 12.sp, color = colors.textSecondary)
-                    }
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterPill(
-                    label = "All (${voices.size})",
-                    selected = genderFilter == null,
-                    accentColor = colors.accentPrimary,
-                    modifier = Modifier.weight(1f)
-                ) { genderFilter = null }
-
-                FilterPill(
-                    label = "Female (${voices.count { it.gender == VoiceGender.FEMALE }})",
-                    selected = genderFilter == VoiceGender.FEMALE,
-                    accentColor = colors.femaleAccent,
-                    modifier = Modifier.weight(1f)
-                ) { genderFilter = VoiceGender.FEMALE }
-
-                FilterPill(
-                    label = "Male (${voices.count { it.gender == VoiceGender.MALE }})",
-                    selected = genderFilter == VoiceGender.MALE,
-                    accentColor = colors.maleAccent,
-                    modifier = Modifier.weight(1f)
-                ) { genderFilter = VoiceGender.MALE }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 430.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 12.dp)
-            ) {
-                items(filtered, key = { it.shortName }) { voice ->
-                    val isSelected = voice.shortName == selected.shortName
-                    val genderColor = if (voice.gender == VoiceGender.FEMALE) colors.femaleAccent else colors.maleAccent
-                    val borderColor by animateColorAsState(
-                        if (isSelected) colors.accentPrimary else colors.borderLight,
-                        label = "voice_border"
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                if (isSelected) colors.accentSoft else colors.canvasLight
-                            )
-                            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
-                            .clickable {
-                                onSelect(voice)
-                                onDismiss()
-                            }
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(genderColor.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (voice.gender == VoiceGender.FEMALE) Icons.Rounded.Face else Icons.Rounded.Person,
-                                contentDescription = null,
-                                tint = genderColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = voice.displayName,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = colors.textPrimary
-                                )
-                                CleanBadge(
-                                    text = if (voice.isMultilingual) "PRO HD" else voice.gender.label.uppercase(),
-                                    color = if (voice.isMultilingual) colors.accentPrimary else genderColor
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "${voice.gender.label} • ${voice.style}",
-                                fontSize = 12.sp,
-                                color = colors.textSecondary
-                            )
-                        }
-
-                        AnimatedVisibility(visible = isSelected, enter = scaleIn() + fadeIn()) {
-                            Icon(Icons.Rounded.CheckCircle, null, tint = colors.accentPrimary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 fun CloneModelSelectorSheet(
     selected: CloneBackend,
     onSelect: (CloneBackend) -> Unit,
@@ -1127,7 +1195,7 @@ fun CloneModelSelectorSheet(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Rounded.Memory, null, tint = colors.accentPrimary)
-                    Text("Voice Clone Model Chunein", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                    Text("Voice Clone Engine", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
@@ -1174,7 +1242,7 @@ fun CloneModelSelectorSheet(
                             Text(model.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colors.textPrimary)
                             CleanBadge(
                                 text = model.badge,
-                                color = if (model == CloneBackend.HF_CHATTERBOX) colors.emerald else colors.accentPrimary
+                                color = if (model == CloneBackend.AUTO_SMART || model == CloneBackend.HF_CHATTERBOX) colors.emerald else colors.accentPrimary
                             )
                         }
                         Spacer(modifier = Modifier.height(3.dp))
@@ -1185,33 +1253,6 @@ fun CloneModelSelectorSheet(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FilterPill(
-    label: String,
-    selected: Boolean,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val colors = AwazTheme.colors
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(38.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) accentColor.copy(alpha = 0.14f) else colors.canvasLight,
-        border = BorderStroke(1.dp, if (selected) accentColor else colors.borderLight)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = if (selected) accentColor else colors.textSecondary,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 12.sp
-            )
         }
     }
 }

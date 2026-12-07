@@ -1,4 +1,4 @@
-name: Build AwazAI v6 APK
+name: Build AwazAI v7 APK
 
 on:
   push:
@@ -30,6 +30,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AwazAI-v6-APK
+          name: AwazAI-v7-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30

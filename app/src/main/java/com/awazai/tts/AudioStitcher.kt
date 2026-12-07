@@ -9,6 +9,13 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
+
+data class PreprocessedAudioInfo(
+    val file: File,
+    val durationSec: Int,
+    val cleaned: Boolean
+)
 
 object AudioStitcher {
 
@@ -17,15 +24,105 @@ object AudioStitcher {
     private const val BITS_PER_SAMPLE = 16
 
     /**
+     * Cleans any recorded or imported reference voice (MP3, M4A, OGG, WAV) into an optimal
+     * 24kHz mono 16-bit PCM WAV, trims leading/trailing silence, peak-normalizes volume to -1 dB,
+     * and caps at 18 seconds so voice cloning models capture the speaker's exact timbre accurately.
+     */
+    fun preprocessReferenceAudio(
+        inputFile: File,
+        outputWavFile: File,
+        maxDurationSec: Int = 18
+    ): PreprocessedAudioInfo {
+        outputWavFile.parentFile?.mkdirs()
+        try {
+            val rawPcmBytes = decodeTo24kMonoPcm(inputFile)
+            if (rawPcmBytes.size < TARGET_SAMPLE_RATE) {
+                // Too short or unreadable via codec — copy raw file safely
+                inputFile.copyTo(outputWavFile, overwrite = true)
+                return PreprocessedAudioInfo(outputWavFile, estimateDurationFallback(inputFile), false)
+            }
+
+            var samples = bytesToShortArray(rawPcmBytes)
+
+            // 1. Trim leading and trailing silence (threshold ~ -34 dB)
+            val silenceThreshold = 580
+            var startIdx = 0
+            while (startIdx < samples.size && abs(samples[startIdx].toInt()) < silenceThreshold) {
+                startIdx++
+            }
+            var endIdx = samples.lastIndex
+            while (endIdx > startIdx && abs(samples[endIdx].toInt()) < silenceThreshold) {
+                endIdx--
+            }
+            // Keep tiny 120ms natural padding around speech
+            val pad = (TARGET_SAMPLE_RATE * 0.12).toInt()
+            startIdx = (startIdx - pad).coerceAtLeast(0)
+            endIdx = (endIdx + pad).coerceAtMost(samples.lastIndex)
+
+            if (endIdx - startIdx > TARGET_SAMPLE_RATE) {
+                samples = samples.copyOfRange(startIdx, endIdx + 1)
+            }
+
+            // 2. Cap to optimal reference length (up to maxDurationSec)
+            val maxSamples = TARGET_SAMPLE_RATE * maxDurationSec
+            if (samples.size > maxSamples) {
+                samples = samples.copyOfRange(0, maxSamples)
+            }
+
+            // 3. Peak normalize to ~90% headroom (clear, crisp, zero clipping)
+            var peak = 1
+            for (s in samples) {
+                val a = abs(s.toInt())
+                if (a > peak) peak = a
+            }
+            if (peak > 400) {
+                val gain = (29490.0 / peak.toDouble()).coerceIn(0.6, 5.0)
+                for (i in samples.indices) {
+                    val v = (samples[i] * gain).toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    samples[i] = v.toShort()
+                }
+            }
+
+            val pcmOut = ByteArray(samples.size * 2)
+            for (i in samples.indices) {
+                val v = samples[i].toInt()
+                pcmOut[i * 2] = (v and 0xFF).toByte()
+                pcmOut[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+            }
+
+            FileOutputStream(outputWavFile).use { fos ->
+                fos.write(ByteArray(44))
+                fos.write(pcmOut)
+            }
+            writeWavHeader(outputWavFile, pcmOut.size.toLong(), TARGET_SAMPLE_RATE, CHANNELS, BITS_PER_SAMPLE)
+
+            val durSec = ((samples.size.toDouble() / TARGET_SAMPLE_RATE.toDouble()) + 0.4).toInt().coerceAtLeast(1)
+            return PreprocessedAudioInfo(outputWavFile, durSec, true)
+        } catch (_: Exception) {
+            inputFile.copyTo(outputWavFile, overwrite = true)
+            return PreprocessedAudioInfo(outputWavFile, estimateDurationFallback(inputFile), false)
+        }
+    }
+
+    private fun estimateDurationFallback(file: File): Int {
+        val len = file.length()
+        return if (file.extension.equals("wav", true)) {
+            ((len / (TARGET_SAMPLE_RATE * 2)).toInt()).coerceIn(1, 60)
+        } else {
+            ((len / 16000L).toInt()).coerceIn(1, 60)
+        }
+    }
+
+    /**
      * Decodes a list of audio files (MP3, WAV, M4A, FLAC, etc.) into raw 16-bit mono PCM
-     * resampled to 24000 Hz, inserts a natural pause between parts, and writes a single
-     * clean standard WAV file with an accurate RIFF header so full long scripts play
-     * completely without stopping early.
+     * resampled to 24000 Hz, inserts a natural breath pause between parts, and writes a single
+     * clean standard WAV file with an accurate RIFF header so full long scripts play completely.
      */
     fun stitchAudioFiles(
         chunkFiles: List<File>,
         outputWavFile: File,
-        pauseMsBetweenChunks: Int = 180
+        pauseMsBetweenChunks: Int = 200
     ): File {
         val validFiles = chunkFiles.filter { it.exists() && it.length() > 64 }
         if (validFiles.isEmpty()) {
@@ -38,7 +135,7 @@ object AudioStitcher {
         var totalPcmBytes = 0L
 
         FileOutputStream(outputWavFile).use { fos ->
-            fos.write(ByteArray(44)) // Placeholder WAV header
+            fos.write(ByteArray(44))
 
             validFiles.forEachIndexed { index, file ->
                 val pcm = decodeTo24kMonoPcm(file)
@@ -54,12 +151,11 @@ object AudioStitcher {
         }
 
         if (totalPcmBytes < 200L) {
-            // Fallback: if decoding failed on a single file, copy original directly
             if (validFiles.size == 1) {
                 validFiles.first().copyTo(outputWavFile, overwrite = true)
                 return outputWavFile
             }
-            throw IllegalStateException("Audio decode aur merge nahi ho paya.")
+            throw IllegalStateException("Audio merge nahi ho paya.")
         }
 
         writeWavHeader(outputWavFile, totalPcmBytes, TARGET_SAMPLE_RATE, CHANNELS, BITS_PER_SAMPLE)
@@ -67,7 +163,6 @@ object AudioStitcher {
     }
 
     private fun decodeTo24kMonoPcm(file: File): ByteArray {
-        // Fast path for standard 16-bit PCM WAV files
         try {
             val wavData = tryReadStandardWav(file)
             if (wavData != null) {
@@ -76,7 +171,6 @@ object AudioStitcher {
         } catch (_: Exception) {
         }
 
-        // General Android MediaExtractor + MediaCodec decoder (MP3, WAV, M4A, OGG, FLAC)
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {

@@ -16,6 +16,12 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+data class CloneResult(
+    val file: File,
+    val backendUsed: String,
+    val partsCount: Int
+)
+
 class VoiceCloneEngine {
 
     private val client = OkHttpClient.Builder()
@@ -43,68 +49,93 @@ class VoiceCloneEngine {
                 val device = json.optString("device", "GPU")
                 "Connected: $model ($device)"
             } catch (_: Exception) {
-                "Connected to Colab Server!"
+                "Connected to Server!"
             }
         }
     }
 
-    suspend fun cloneVoice(
+    suspend fun cloneUnlimited(
         backend: CloneBackend,
         customUrl: String,
         hfToken: String,
         referenceAudio: File,
-        text: String,
-        languageCode: String,
+        preparedScript: PreparedMakhrajScript,
         sampleTranscript: String,
         expressiveness: Float,
         voiceSimilarity: Float,
         outputFile: File,
         onProgress: (String) -> Unit
-    ): File = withContext(Dispatchers.IO) {
+    ): CloneResult = withContext(Dispatchers.IO) {
         if (!referenceAudio.exists() || referenceAudio.length() < 1000L) {
-            throw IllegalArgumentException("Pehle 6–15 second ki saaf awaaz record ya select karein.")
+            throw IllegalArgumentException("Pehle kam se kam 6–15 second ki saaf voice save karein.")
         }
-        val cleanedText = text.trim()
+        val cleanedText = preparedScript.processedText.trim()
         if (cleanedText.isBlank()) {
-            throw IllegalArgumentException("Cloned awaaz mein kya bulwana hai, wo text likhein.")
+            throw IllegalArgumentException("Cloned awaaz mein kya bulwana hai, wo script likhein.")
         }
 
-        val activeUrl = (if (customUrl.isNotBlank()) customUrl else backend.defaultSpaceUrl)
-            .trim()
-            .trimEnd('/')
-
-        if (activeUrl.isBlank()) {
-            throw IllegalArgumentException(
-                "Colab Server URL khaali hai! Upar se Free HF Model (Chatterbox / IndicF5) chunein, ya Colab URL paste karein."
-            )
-        }
-
-        if (backend == CloneBackend.COLAB_ULTRA) {
-            cloneViaColabFastApi(
+        // Custom Colab Server mode
+        if (backend == CloneBackend.COLAB_CUSTOM) {
+            val activeUrl = customUrl.trim().trimEnd('/')
+            if (!activeUrl.startsWith("http")) {
+                throw IllegalArgumentException("Settings mein Custom Server URL daalein, ya Auto Smart Failover chunein.")
+            }
+            val f = cloneViaColabFastApi(
                 baseUrl = activeUrl,
                 referenceAudio = referenceAudio,
                 text = cleanedText,
-                languageCode = languageCode,
+                languageCode = preparedScript.effectiveLangCode,
                 expressiveness = expressiveness,
                 voiceSimilarity = voiceSimilarity,
                 outputFile = outputFile,
                 onProgress = onProgress
             )
-        } else {
-            cloneFullScriptViaGradioSpace(
-                backend = backend,
-                baseUrl = activeUrl,
-                hfToken = hfToken.trim(),
-                referenceAudio = referenceAudio,
-                text = cleanedText,
-                languageCode = languageCode,
-                sampleTranscript = sampleTranscript,
-                expressiveness = expressiveness,
-                voiceSimilarity = voiceSimilarity,
-                outputFile = outputFile,
-                onProgress = onProgress
-            )
+            return@withContext CloneResult(f, "Custom GPU Server", splitCloneChunks(cleanedText, 220).size)
         }
+
+        // Build ordered failover chain when AUTO_SMART is selected
+        val chain: List<CloneBackend> = when (backend) {
+            CloneBackend.AUTO_SMART -> {
+                val indicLangs = setOf("bn", "ta", "te", "gu")
+                if (preparedScript.effectiveLangCode in indicLangs) {
+                    listOf(CloneBackend.HF_INDICF5, CloneBackend.HF_CHATTERBOX, CloneBackend.HF_XTTS)
+                } else {
+                    listOf(CloneBackend.HF_CHATTERBOX, CloneBackend.HF_XTTS, CloneBackend.HF_INDICF5)
+                }
+            }
+            else -> listOf(backend)
+        }
+
+        var lastError: Throwable? = null
+        for ((attemptIdx, currentBackend) in chain.withIndex()) {
+            try {
+                if (attemptIdx > 0) {
+                    onProgress("Pehla server busy tha — ${currentBackend.title} par switch kar rahe hain...")
+                }
+                val (file, parts) = cloneFullScriptViaGradioSpace(
+                    backend = currentBackend,
+                    baseUrl = currentBackend.defaultSpaceUrl.trimEnd('/'),
+                    hfToken = hfToken.trim(),
+                    referenceAudio = referenceAudio,
+                    text = cleanedText,
+                    languageCode = preparedScript.effectiveLangCode,
+                    temperature = preparedScript.temperature,
+                    sampleTranscript = sampleTranscript,
+                    expressiveness = expressiveness,
+                    voiceSimilarity = voiceSimilarity,
+                    outputFile = outputFile,
+                    onProgress = onProgress
+                )
+                return@withContext CloneResult(file, currentBackend.title, parts)
+            } catch (e: Throwable) {
+                lastError = e
+            }
+        }
+
+        throw IllegalStateException(
+            lastError?.message
+                ?: "Sabhi free cloning servers abhi busy hain. 1 minute baad try karein ya Settings mein apna free HF Token save karein."
+        )
     }
 
     private fun cloneViaColabFastApi(
@@ -117,11 +148,11 @@ class VoiceCloneEngine {
         outputFile: File,
         onProgress: (String) -> Unit
     ): File {
-        onProgress("Colab Ultra-HD server par reference voice bhej rahe hain...")
+        onProgress("Custom Server par aapki reference voice bhej rahe hain...")
         val mimeType = detectAudioMime(referenceAudio.name)
 
-        val cfgWeight = (0.35f + voiceSimilarity.coerceIn(0f, 1f) * 0.50f)
-        val exaggeration = (0.20f + expressiveness.coerceIn(0f, 1f) * 0.85f)
+        val cfgWeight = (0.38f + voiceSimilarity.coerceIn(0f, 1f) * 0.54f)
+        val exaggeration = (0.20f + expressiveness.coerceIn(0f, 1f) * 0.80f)
 
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -141,11 +172,11 @@ class VoiceCloneEngine {
             .post(multipart)
             .build()
 
-        onProgress("Aapki exact awaaz clone ho rahi hai...")
+        onProgress("Poori script exact awaaz mein clone ho rahi hai...")
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                val errBody = resp.body?.string()?.take(220).orEmpty()
-                throw IllegalStateException("Colab Server error (HTTP ${resp.code}): $errBody")
+                val errBody = resp.body?.string()?.take(200).orEmpty()
+                throw IllegalStateException("Server error (HTTP ${resp.code}): $errBody")
             }
             val bytes = resp.body?.bytes()
                 ?: throw IllegalStateException("Server se audio data nahi mila.")
@@ -165,13 +196,14 @@ class VoiceCloneEngine {
         referenceAudio: File,
         text: String,
         languageCode: String,
+        temperature: Double,
         sampleTranscript: String,
         expressiveness: Float,
         voiceSimilarity: Float,
         outputFile: File,
         onProgress: (String) -> Unit
-    ): File {
-        onProgress("Reference voice upload ho rahi hai...")
+    ): Pair<File, Int> {
+        onProgress("${backend.title}: Reference voice upload ho rahi hai...")
         val uploadedPath = uploadToGradio(baseUrl, hfToken, referenceAudio)
 
         val fileDataObj = JSONObject().apply {
@@ -182,26 +214,26 @@ class VoiceCloneEngine {
         }
 
         val discovered = discoverGradioEndpoints(baseUrl, hfToken)
-        // Split long scripts into ~200-char safe chunks so HF models never cut off after 6-10 sec!
-        val chunks = splitCloneChunks(text, 200)
+        // Safe ~190-character sentence chunks so long scripts NEVER cut off early and Makhraj stays crisp!
+        val chunks = splitCloneChunks(text, 190)
         val tempDir = File(outputFile.parentFile, "clone_parts_${System.currentTimeMillis()}").apply { mkdirs() }
         val partFiles = mutableListOf<File>()
 
         try {
             chunks.forEachIndexed { idx, chunkText ->
                 val partLabel = if (chunks.size > 1) " (Part ${idx + 1}/${chunks.size})" else ""
-                onProgress("AI model aapki awaaz clone kar raha hai$partLabel...")
+                onProgress("${backend.title}: Awaaz clone ho rahi hai$partLabel...")
 
                 val (candidateEndpoints, payloadData) = when (backend) {
                     CloneBackend.HF_CHATTERBOX -> {
-                        val cfgWeight = (0.35f + voiceSimilarity.coerceIn(0f, 1f) * 0.50f).toDouble()
-                        val exag = (0.20f + expressiveness.coerceIn(0f, 1f) * 0.85f).toDouble()
+                        val cfgWeight = (0.38f + voiceSimilarity.coerceIn(0f, 1f) * 0.54f).toDouble()
+                        val exag = (0.20f + expressiveness.coerceIn(0f, 1f) * 0.80f).toDouble()
                         val data = JSONArray().apply {
                             put(chunkText)
                             put(languageCode)
                             put(fileDataObj)
                             put(exag)
-                            put(0.8)
+                            put(temperature)
                             put(0)
                             put(cfgWeight)
                         }
@@ -210,7 +242,7 @@ class VoiceCloneEngine {
 
                     CloneBackend.HF_INDICF5 -> {
                         val refText = sampleTranscript.ifBlank {
-                            "नमस्ते, यह मेरी आवाज़ का सैंपल है।"
+                            "नमस्ते, यह मेरी असली आवाज़ का साफ़ सैंपल है।"
                         }
                         val data = JSONArray().apply {
                             put(chunkText)
@@ -221,9 +253,13 @@ class VoiceCloneEngine {
                     }
 
                     CloneBackend.HF_XTTS -> {
+                        val xttsLang = when (languageCode) {
+                            "hi", "ar", "en", "tr" -> languageCode
+                            else -> "hi"
+                        }
                         val data = JSONArray().apply {
                             put(chunkText)
-                            put(languageCode)
+                            put(xttsLang)
                             put(fileDataObj)
                             put(fileDataObj)
                             put(false)
@@ -234,7 +270,7 @@ class VoiceCloneEngine {
                         (listOf("predict", "generate") + discovered).distinct() to data
                     }
 
-                    CloneBackend.COLAB_ULTRA -> error("Handled separately")
+                    else -> error("Unsupported backend in Gradio runner")
                 }
 
                 val (workingPrefix, workingEndpoint, eventId) = startGradioCall(
@@ -245,9 +281,9 @@ class VoiceCloneEngine {
                 )
 
                 val sseUrl = "$baseUrl$workingPrefix/$workingEndpoint/$eventId"
-                val resultJson = readGradioSseResult(sseUrl, hfToken, onProgress)
+                val resultJson = readGradioSseResult(sseUrl, hfToken, partLabel, onProgress)
 
-                onProgress("Cloned audio download ho raha hai$partLabel...")
+                onProgress("Audio download ho raha hai$partLabel...")
                 val audioBytes = downloadGradioAudioWithFallback(baseUrl, hfToken, resultJson)
 
                 val partFile = File(tempDir, "clone_part_$idx.wav")
@@ -256,12 +292,12 @@ class VoiceCloneEngine {
             }
 
             if (partFiles.size == 1) {
-                partFiles.first().copyTo(outputFile, overwrite = true)
+                AudioStitcher.stitchAudioFiles(partFiles, outputFile, pauseMsBetweenChunks = 0)
             } else {
-                onProgress("Poori script ke ${partFiles.size} parts merge ho rahe hain...")
-                AudioStitcher.stitchAudioFiles(partFiles, outputFile, pauseMsBetweenChunks = 180)
+                onProgress("Poori script ke ${partFiles.size} parts cleanly merge ho rahe hain...")
+                AudioStitcher.stitchAudioFiles(partFiles, outputFile, pauseMsBetweenChunks = 190)
             }
-            return outputFile
+            return outputFile to partFiles.size
         } finally {
             try {
                 tempDir.deleteRecursively()
@@ -270,7 +306,7 @@ class VoiceCloneEngine {
         }
     }
 
-    private fun splitCloneChunks(text: String, maxChars: Int): List<String> {
+    fun splitCloneChunks(text: String, maxChars: Int): List<String> {
         if (text.length <= maxChars) return listOf(text)
         val result = mutableListOf<String>()
         val sentences = text.split(Regex("(?<=[।.!?؟۔\\n])\\s+"))
@@ -283,17 +319,34 @@ class VoiceCloneEngine {
                     result.add(buf.toString().trim())
                     buf.clear()
                 }
-                val words = clean.split(Regex("\\s+"))
-                val wBuf = StringBuilder()
-                for (w in words) {
-                    if (wBuf.length + w.length + 1 > maxChars && wBuf.isNotEmpty()) {
-                        result.add(wBuf.toString().trim())
-                        wBuf.clear()
+                // Split by comma/pause first before hard word split for natural makhraj breathing
+                val subParts = clean.split(Regex("(?<=[,،;])\\s+"))
+                for (sub in subParts) {
+                    if (sub.length <= maxChars) {
+                        if (buf.length + sub.length + 1 > maxChars && buf.isNotEmpty()) {
+                            result.add(buf.toString().trim())
+                            buf.clear()
+                        }
+                        if (buf.isNotEmpty()) buf.append(' ')
+                        buf.append(sub)
+                    } else {
+                        if (buf.isNotEmpty()) {
+                            result.add(buf.toString().trim())
+                            buf.clear()
+                        }
+                        val words = sub.split(Regex("\\s+"))
+                        val wBuf = StringBuilder()
+                        for (w in words) {
+                            if (wBuf.length + w.length + 1 > maxChars && wBuf.isNotEmpty()) {
+                                result.add(wBuf.toString().trim())
+                                wBuf.clear()
+                            }
+                            if (wBuf.isNotEmpty()) wBuf.append(' ')
+                            wBuf.append(w)
+                        }
+                        if (wBuf.isNotEmpty()) result.add(wBuf.toString().trim())
                     }
-                    if (wBuf.isNotEmpty()) wBuf.append(' ')
-                    wBuf.append(w)
                 }
-                if (wBuf.isNotEmpty()) result.add(wBuf.toString().trim())
             } else {
                 if (buf.length + clean.length + 1 > maxChars && buf.isNotEmpty()) {
                     result.add(buf.toString().trim())
@@ -359,7 +412,7 @@ class VoiceCloneEngine {
                 }
             }
         }
-        throw IllegalStateException("Audio upload fail ($lastErr). Free HF Space abhi busy hai — Settings mein apna free HF Token daalein ya doosra model try karein.")
+        throw IllegalStateException("Server upload fail ($lastErr). Space abhi busy/sleep par hai.")
     }
 
     private fun startGradioCall(
@@ -395,12 +448,15 @@ class VoiceCloneEngine {
                 }
             }
         }
-        throw IllegalStateException(
-            "Free HF Space busy hai ($lastError). Menu -> Settings mein apna free HF Token daalein ya doosra Clone Model chunein."
-        )
+        throw IllegalStateException("Server busy hai ($lastError).")
     }
 
-    private fun readGradioSseResult(sseUrl: String, hfToken: String, onProgress: (String) -> Unit): JSONArray {
+    private fun readGradioSseResult(
+        sseUrl: String,
+        hfToken: String,
+        partLabel: String,
+        onProgress: (String) -> Unit
+    ): JSONArray {
         val req = Request.Builder()
             .url(sseUrl)
             .header("Accept", "text/event-stream")
@@ -423,14 +479,14 @@ class VoiceCloneEngine {
                     line.startsWith("event:") -> {
                         currentEvent = line.removePrefix("event:").trim()
                         if (currentEvent == "heartbeat") {
-                            onProgress("GPU queue mein process ho raha hai...")
+                            onProgress("GPU par exact voice ban rahi hai$partLabel...")
                         }
                     }
                     line.startsWith("data:") -> {
                         val payload = line.removePrefix("data:").trim()
                         if (currentEvent == "error") {
                             throw IllegalStateException(
-                                "HF Space GPU limit/busy: ${payload.take(150)}. Settings mein free HF Token daalein (daily reset)."
+                                "HF Space GPU quota/busy: ${payload.take(150)}. Settings mein free HF Token daalein (daily reset)."
                             )
                         }
                         if (currentEvent == "complete") {
@@ -440,7 +496,7 @@ class VoiceCloneEngine {
                 }
             }
         }
-        throw IllegalStateException("Server ne cloning complete nahi kiya. Dobara try karein.")
+        throw IllegalStateException("Server ne cloning complete nahi kiya.")
     }
 
     private fun downloadGradioAudioWithFallback(baseUrl: String, hfToken: String, dataArray: JSONArray): ByteArray {
@@ -508,9 +564,7 @@ class VoiceCloneEngine {
             } catch (_: Exception) {
             }
         }
-        throw IllegalStateException(
-            "Generated audio download fail (HTTP $lastCode). Dobara try karein ya doosra model chunein."
-        )
+        throw IllegalStateException("Generated audio download fail (HTTP $lastCode).")
     }
 
     private fun detectAudioMime(fileName: String): String {

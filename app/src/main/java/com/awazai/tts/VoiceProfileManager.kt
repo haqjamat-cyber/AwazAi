@@ -7,7 +7,7 @@ import java.io.File
 
 class VoiceProfileManager(private val context: Context) {
 
-    private val prefs = context.getSharedPreferences("awazai_v6_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("awazai_v7_prefs", Context.MODE_PRIVATE)
 
     val profilesDir: File
         get() = File(context.filesDir, "voice_profiles").apply { mkdirs() }
@@ -16,42 +16,35 @@ class VoiceProfileManager(private val context: Context) {
         get() = File(context.filesDir, "audio_history").apply { mkdirs() }
 
     fun isDarkMode(): Boolean = prefs.getBoolean("is_dark_mode", false)
-
     fun setDarkMode(enabled: Boolean) {
         prefs.edit().putBoolean("is_dark_mode", enabled).apply()
     }
 
-    fun getEngineMode(): TtsEngineMode =
-        TtsEngineMode.fromId(prefs.getString("tts_engine_mode", TtsEngineMode.AUTO_SMART.id))
-
-    fun setEngineMode(mode: TtsEngineMode) {
-        prefs.edit().putString("tts_engine_mode", mode.id).apply()
+    fun isMakhrajGuardEnabled(): Boolean = prefs.getBoolean("makhraj_guard", true)
+    fun setMakhrajGuardEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("makhraj_guard", enabled).apply()
     }
 
-    fun getApiCredentials(): ApiCredentials = ApiCredentials(
-        elevenLabsKey = prefs.getString("api_elevenlabs_key", "") ?: "",
-        elevenLabsVoiceId = prefs.getString("api_elevenlabs_voice_id", "") ?: "",
-        sarvamApiKey = prefs.getString("api_sarvam_key", "") ?: "",
-        fishApiKey = prefs.getString("api_fish_key", "") ?: "",
-        fishReferenceId = prefs.getString("api_fish_ref_id", "") ?: "",
-        hfToken = prefs.getString("api_hf_token", "") ?: ""
-    )
+    fun getCloneBackend(): CloneBackend =
+        CloneBackend.fromId(prefs.getString("clone_backend", CloneBackend.AUTO_SMART.id))
 
-    fun saveApiCredentials(creds: ApiCredentials) {
-        prefs.edit()
-            .putString("api_elevenlabs_key", creds.elevenLabsKey.trim())
-            .putString("api_elevenlabs_voice_id", creds.elevenLabsVoiceId.trim())
-            .putString("api_sarvam_key", creds.sarvamApiKey.trim())
-            .putString("api_fish_key", creds.fishApiKey.trim())
-            .putString("api_fish_ref_id", creds.fishReferenceId.trim())
-            .putString("api_hf_token", creds.hfToken.trim())
-            .apply()
+    fun setCloneBackend(backend: CloneBackend) {
+        prefs.edit().putString("clone_backend", backend.id).apply()
+    }
+
+    fun getHfToken(): String = prefs.getString("hf_token", "") ?: ""
+    fun saveHfToken(token: String) {
+        prefs.edit().putString("hf_token", token.trim()).apply()
     }
 
     fun getColabUrl(): String = prefs.getString("colab_url", "") ?: ""
-
     fun saveColabUrl(url: String) {
         prefs.edit().putString("colab_url", url.trim()).apply()
+    }
+
+    fun getSelectedProfileId(): String = prefs.getString("selected_profile_id", "") ?: ""
+    fun setSelectedProfileId(id: String) {
+        prefs.edit().putString("selected_profile_id", id).apply()
     }
 
     fun getProfiles(): List<VoiceProfile> {
@@ -67,7 +60,10 @@ class VoiceProfileManager(private val context: Context) {
                         VoiceProfile(
                             id = obj.getString("id"),
                             name = obj.getString("name"),
+                            tag = obj.optString("tag", "Personal"),
                             filePath = path,
+                            durationSec = obj.optInt("durationSec", 10),
+                            isCleanedHd = obj.optBoolean("isCleanedHd", true),
                             sampleTranscript = obj.optString("sampleTranscript", ""),
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis())
                         )
@@ -79,10 +75,24 @@ class VoiceProfileManager(private val context: Context) {
         return list.sortedByDescending { it.createdAt }
     }
 
-    fun addProfile(profile: VoiceProfile) {
+    fun addOrUpdateProfile(profile: VoiceProfile) {
         val current = getProfiles().filterNot { it.id == profile.id }.toMutableList()
         current.add(0, profile)
         saveProfiles(current)
+        setSelectedProfileId(profile.id)
+    }
+
+    fun renameProfile(id: String, newName: String, newTag: String, newTranscript: String) {
+        val updated = getProfiles().map { p ->
+            if (p.id == id) {
+                p.copy(
+                    name = newName.trim().ifBlank { p.name },
+                    tag = newTag.ifBlank { p.tag },
+                    sampleTranscript = newTranscript.trim()
+                )
+            } else p
+        }
+        saveProfiles(updated)
     }
 
     fun deleteProfile(id: String) {
@@ -92,6 +102,9 @@ class VoiceProfileManager(private val context: Context) {
             File(target.filePath).delete()
             current.remove(target)
             saveProfiles(current)
+            if (getSelectedProfileId() == id) {
+                setSelectedProfileId(current.firstOrNull()?.id ?: "")
+            }
         }
     }
 
@@ -102,7 +115,10 @@ class VoiceProfileManager(private val context: Context) {
                 JSONObject().apply {
                     put("id", p.id)
                     put("name", p.name)
+                    put("tag", p.tag)
                     put("filePath", p.filePath)
+                    put("durationSec", p.durationSec)
+                    put("isCleanedHd", p.isCleanedHd)
                     put("sampleTranscript", p.sampleTranscript)
                     put("createdAt", p.createdAt)
                 }
@@ -126,7 +142,7 @@ class VoiceProfileManager(private val context: Context) {
                             title = obj.getString("title"),
                             voiceLabel = obj.getString("voiceLabel"),
                             filePath = path,
-                            isClone = obj.optBoolean("isClone", false),
+                            partsCount = obj.optInt("partsCount", 1),
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis())
                         )
                     )
@@ -167,7 +183,7 @@ class VoiceProfileManager(private val context: Context) {
                     put("title", h.title)
                     put("voiceLabel", h.voiceLabel)
                     put("filePath", h.filePath)
-                    put("isClone", h.isClone)
+                    put("partsCount", h.partsCount)
                     put("createdAt", h.createdAt)
                 }
             )
