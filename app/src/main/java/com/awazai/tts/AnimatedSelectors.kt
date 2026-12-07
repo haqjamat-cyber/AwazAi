@@ -37,8 +37,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
@@ -55,6 +58,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,6 +85,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +95,7 @@ fun AnimatedMenuDrawerOverlay(
     visible: Boolean,
     isDarkMode: Boolean,
     savedCount: Int,
+    activeApisCount: Int,
     onToggleDarkMode: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
@@ -97,7 +103,6 @@ fun AnimatedMenuDrawerOverlay(
     val colors = AwazTheme.colors
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dimmed outside backdrop — tapping anywhere outside closes menu smoothly
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(tween(240)),
@@ -115,7 +120,6 @@ fun AnimatedMenuDrawerOverlay(
             )
         }
 
-        // Animated Sliding Menu Panel from Right
         AnimatedVisibility(
             visible = visible,
             enter = slideInHorizontally(
@@ -130,12 +134,12 @@ fun AnimatedMenuDrawerOverlay(
         ) {
             Surface(
                 modifier = Modifier
-                    .width(295.dp)
+                    .width(298.dp)
                     .fillMaxHeight()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {} // Consume taps inside panel so outside backdrop doesn't close it
+                        onClick = {}
                     ),
                 shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
                 color = colors.cardSurface,
@@ -150,7 +154,6 @@ fun AnimatedMenuDrawerOverlay(
                         .padding(horizontal = 20.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Top Row: AwazAI + Cut (Close X) Button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -189,7 +192,6 @@ fun AnimatedMenuDrawerOverlay(
                             }
                         }
 
-                        // Cut (X) Button
                         Surface(
                             onClick = onDismiss,
                             shape = CircleShape,
@@ -210,7 +212,7 @@ fun AnimatedMenuDrawerOverlay(
 
                     HorizontalDivider(color = colors.borderLight)
 
-                    // 1. Dark & Light Mode Toggle Card
+                    // 1. Dark & Light Mode Toggle
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -271,7 +273,7 @@ fun AnimatedMenuDrawerOverlay(
                         )
                     }
 
-                    // 2. Settings Item directly below Toggle
+                    // 2. Settings (Engine + API Keys + Storage)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -303,14 +305,22 @@ fun AnimatedMenuDrawerOverlay(
                         Spacer(modifier = Modifier.width(12.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Settings",
+                                    color = colors.textPrimary,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (activeApisCount > 0) {
+                                    CleanBadge("$activeApisCount API", colors.emerald)
+                                }
+                            }
                             Text(
-                                text = "Settings",
-                                color = colors.textPrimary,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Voice engine, reset & storage",
+                                text = "API keys, voice engine & storage",
                                 color = colors.textSecondary,
                                 fontSize = 11.5.sp
                             )
@@ -325,7 +335,6 @@ fun AnimatedMenuDrawerOverlay(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    // Subtle Footer Info
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -336,13 +345,13 @@ fun AnimatedMenuDrawerOverlay(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "AwazAI • v5.0",
+                            text = "AwazAI • v6.0",
                             color = colors.textPrimary,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "$savedCount saved audios • 100% Free Neural TTS",
+                            text = "$savedCount saved audios • Full-Script Audio Stitcher",
                             color = colors.textSecondary,
                             fontSize = 11.sp
                         )
@@ -357,14 +366,23 @@ fun AnimatedMenuDrawerOverlay(
 @Composable
 fun SettingsBottomSheet(
     selectedEngineMode: TtsEngineMode,
+    apiCredentials: ApiCredentials,
     historyCount: Int,
     onSelectEngineMode: (TtsEngineMode) -> Unit,
+    onSaveApiCredentials: (ApiCredentials) -> Unit,
     onResetTuning: () -> Unit,
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = AwazTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var elKey by remember(apiCredentials) { mutableStateOf(apiCredentials.elevenLabsKey) }
+    var elVoiceId by remember(apiCredentials) { mutableStateOf(apiCredentials.elevenLabsVoiceId) }
+    var sarvamKey by remember(apiCredentials) { mutableStateOf(apiCredentials.sarvamApiKey) }
+    var fishKey by remember(apiCredentials) { mutableStateOf(apiCredentials.fishApiKey) }
+    var fishRefId by remember(apiCredentials) { mutableStateOf(apiCredentials.fishReferenceId) }
+    var hfToken by remember(apiCredentials) { mutableStateOf(apiCredentials.hfToken) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -376,6 +394,8 @@ fun SettingsBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -418,20 +438,34 @@ fun SettingsBottomSheet(
                             RoundedCornerShape(16.dp)
                         )
                         .clickable { onSelectEngineMode(mode) }
-                        .padding(14.dp),
+                        .padding(13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = mode.title,
-                            color = colors.textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = mode.title,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp
+                            )
+                            CleanBadge(
+                                text = mode.badge,
+                                color = if (mode == TtsEngineMode.ELEVENLABS_API || mode == TtsEngineMode.SARVAM_API || mode == TtsEngineMode.FISH_AUDIO_API) {
+                                    colors.emerald
+                                } else {
+                                    colors.accentPrimary
+                                }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = mode.subtitle,
                             color = colors.textSecondary,
-                            fontSize = 12.sp
+                            fontSize = 11.5.sp
                         )
                     }
                     if (isSelected) {
@@ -439,6 +473,114 @@ fun SettingsBottomSheet(
                     }
                 }
             }
+
+            HorizontalDivider(color = colors.borderLight)
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Key, null, tint = colors.accentPrimary, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "HUMAN AI API KEYS (OPTIONAL)",
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.9.sp
+                )
+            }
+
+            Text(
+                text = "Apni free API key yahan save karein — Auto Smart mode mein app apne aap realistic human voices use karega.",
+                color = colors.textMuted,
+                fontSize = 11.5.sp
+            )
+
+            // ElevenLabs API Key
+            ApiKeyInputCard(
+                title = "ElevenLabs API Key",
+                badge = if (elKey.isNotBlank()) "ACTIVE" else "10K/MO FREE",
+                badgeColor = if (elKey.isNotBlank()) colors.emerald else colors.accentPrimary,
+                value = elKey,
+                placeholder = "sk_...",
+                isSecret = true,
+                onValueChange = { elKey = it }
+            )
+
+            if (elKey.isNotBlank()) {
+                ApiKeyInputCard(
+                    title = "ElevenLabs Custom Voice ID (Optional)",
+                    badge = "AUTO IF EMPTY",
+                    badgeColor = colors.textSecondary,
+                    value = elVoiceId,
+                    placeholder = "Khali chhodein ya Voice ID daalein",
+                    isSecret = false,
+                    onValueChange = { elVoiceId = it }
+                )
+            }
+
+            // Sarvam AI API Key
+            ApiKeyInputCard(
+                title = "Sarvam AI API Key (Indian Voices)",
+                badge = if (sarvamKey.isNotBlank()) "ACTIVE" else "HINDI/DESI",
+                badgeColor = if (sarvamKey.isNotBlank()) colors.emerald else colors.accentPrimary,
+                value = sarvamKey,
+                placeholder = "Sarvam subscription key paste karein",
+                isSecret = true,
+                onValueChange = { sarvamKey = it }
+            )
+
+            // Fish Audio API Key
+            ApiKeyInputCard(
+                title = "Fish Audio API Key",
+                badge = if (fishKey.isNotBlank()) "ACTIVE" else "8K/MO FREE",
+                badgeColor = if (fishKey.isNotBlank()) colors.emerald else colors.accentPrimary,
+                value = fishKey,
+                placeholder = "Fish Audio Bearer key paste karein",
+                isSecret = true,
+                onValueChange = { fishKey = it }
+            )
+
+            if (fishKey.isNotBlank()) {
+                ApiKeyInputCard(
+                    title = "Fish Audio Model / Voice ID (Optional)",
+                    badge = "CUSTOM VOICE",
+                    badgeColor = colors.textSecondary,
+                    value = fishRefId,
+                    placeholder = "fish.audio voice model ID",
+                    isSecret = false,
+                    onValueChange = { fishRefId = it }
+                )
+            }
+
+            // Hugging Face Free Token (Daily Reset Quota!)
+            ApiKeyInputCard(
+                title = "Hugging Face Token (Free Daily Quota)",
+                badge = if (hfToken.isNotBlank()) "ACTIVE" else "DAILY RESET",
+                badgeColor = if (hfToken.isNotBlank()) colors.emerald else colors.accentPrimary,
+                value = hfToken,
+                placeholder = "hf_... (Voice Clone & Kokoro ke liye)",
+                isSecret = true,
+                onValueChange = { hfToken = it }
+            )
+
+            PrimaryActionButton(
+                text = "Save API Keys",
+                leadingIcon = { Icon(Icons.Rounded.Save, null, tint = colors.onAccent, modifier = Modifier.size(19.dp)) },
+                onClick = {
+                    onSaveApiCredentials(
+                        ApiCredentials(
+                            elevenLabsKey = elKey.trim(),
+                            elevenLabsVoiceId = elVoiceId.trim(),
+                            sarvamApiKey = sarvamKey.trim(),
+                            fishApiKey = fishKey.trim(),
+                            fishReferenceId = fishRefId.trim(),
+                            hfToken = hfToken.trim()
+                        )
+                    )
+                    onDismiss()
+                }
+            )
 
             HorizontalDivider(color = colors.borderLight)
 
@@ -502,6 +644,59 @@ fun SettingsBottomSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ApiKeyInputCard(
+    title: String,
+    badge: String,
+    badgeColor: Color,
+    value: String,
+    placeholder: String,
+    isSecret: Boolean,
+    onValueChange: (String) -> Unit
+) {
+    val colors = AwazTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.canvasLight)
+            .border(1.dp, colors.borderLight, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                color = colors.textPrimary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            CleanBadge(text = badge, color = badgeColor)
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = { Text(placeholder, color = colors.textMuted, fontSize = 12.5.sp) },
+            singleLine = true,
+            visualTransformation = if (isSecret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = colors.accentPrimary,
+                unfocusedBorderColor = colors.borderLight,
+                focusedContainerColor = colors.cardSurface,
+                unfocusedContainerColor = colors.cardSurface,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -979,7 +1174,7 @@ fun CloneModelSelectorSheet(
                             Text(model.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colors.textPrimary)
                             CleanBadge(
                                 text = model.badge,
-                                color = if (model == CloneBackend.COLAB_ULTRA) colors.emerald else colors.accentPrimary
+                                color = if (model == CloneBackend.HF_CHATTERBOX) colors.emerald else colors.accentPrimary
                             )
                         }
                         Spacer(modifier = Modifier.height(3.dp))

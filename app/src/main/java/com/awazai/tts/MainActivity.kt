@@ -172,6 +172,7 @@ fun AwazMainScreen(
     var showMenuDrawer by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var engineMode by remember { mutableStateOf(profileManager.getEngineMode()) }
+    var apiCreds by remember { mutableStateOf(profileManager.getApiCredentials()) }
 
     var selectedLang by remember { mutableStateOf(VoiceCatalog.languages.first()) }
     var availableVoices by remember(selectedLang) {
@@ -190,7 +191,8 @@ fun AwazMainScreen(
     var showCloneModelSheet by remember { mutableStateOf(false) }
     var showCloneLangSheet by remember { mutableStateOf(false) }
 
-    var cloneBackend by remember { mutableStateOf(CloneBackend.COLAB_ULTRA) }
+    // Default to Free HF Chatterbox so zero Colab setup is required out of the box!
+    var cloneBackend by remember { mutableStateOf(CloneBackend.HF_CHATTERBOX) }
     var colabUrl by remember { mutableStateOf(profileManager.getColabUrl()) }
     var cloneLang by remember { mutableStateOf(VoiceCatalog.languages.first()) }
     var cloneText by remember { mutableStateOf(cloneLang.sampleText) }
@@ -206,10 +208,9 @@ fun AwazMainScreen(
     var pendingRecordFile by remember { mutableStateOf<File?>(null) }
 
     var historyItems by remember { mutableStateOf(profileManager.getHistory()) }
-    var statusMessage by remember { mutableStateOf("Ready • Unlimited Neural TTS & Voice Cloning") }
+    var statusMessage by remember { mutableStateOf("Ready • Full-Script Audio Merger & Human AI Voices") }
     var isErrorStatus by remember { mutableStateOf(false) }
 
-    // Close menu smoothly on system back button
     BackHandler(enabled = showMenuDrawer) {
         showMenuDrawer = false
     }
@@ -415,7 +416,7 @@ fun AwazMainScreen(
                                                 fontWeight = FontWeight.SemiBold,
                                                 letterSpacing = 0.9.sp
                                             )
-                                            CleanBadge("UNLIMITED", colors.emerald)
+                                            CleanBadge("FULL SCRIPT", colors.emerald)
                                         }
                                         if (ttsText.isNotEmpty()) {
                                             Text(
@@ -435,12 +436,12 @@ fun AwazMainScreen(
                                         onValueChange = { ttsText = it },
                                         placeholder = {
                                             Text(
-                                                "Yahan jitna chahe lamba text likhein ya paste karein...",
+                                                "Yahan jitna chahe lamba text likhein ya paste karein — poori script ek saath merge hogi...",
                                                 color = colors.textMuted
                                             )
                                         },
                                         minLines = 4,
-                                        maxLines = 9,
+                                        maxLines = 10,
                                         shape = RoundedCornerShape(14.dp),
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedBorderColor = colors.accentPrimary,
@@ -455,7 +456,7 @@ fun AwazMainScreen(
 
                                     Spacer(modifier = Modifier.height(8.dp))
 
-                                    val chunksCount = if (ttsText.isBlank()) 0 else ttsEngine.splitIntoChunks(ttsText.trim(), 650).size
+                                    val chunksCount = if (ttsText.isBlank()) 0 else ttsEngine.splitIntoChunks(ttsText.trim(), 580).size
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
@@ -466,7 +467,7 @@ fun AwazMainScreen(
                                             fontSize = 11.sp
                                         )
                                         Text(
-                                            text = if (chunksCount > 1) "Auto-Stitch: $chunksCount parts" else "Instant HD Stream",
+                                            text = if (chunksCount > 1) "Clean WAV Merge: $chunksCount parts" else "Engine: ${engineMode.badge}",
                                             color = colors.accentPrimary,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
@@ -509,7 +510,7 @@ fun AwazMainScreen(
                                 }
 
                                 PrimaryActionButton(
-                                    text = if (isGeneratingTts) "Generating Audio..." else "Generate & Play",
+                                    text = if (isGeneratingTts) "Generating Full Audio..." else "Generate & Play",
                                     loading = isGeneratingTts,
                                     leadingIcon = {
                                         if (isGeneratingTts) {
@@ -530,7 +531,7 @@ fun AwazMainScreen(
                                         }
                                         isGeneratingTts = true
                                         isErrorStatus = false
-                                        statusMessage = "Voice generate ho rahi hai..."
+                                        statusMessage = "Poori script ki voice generate ho rahi hai..."
                                         scope.launch {
                                             try {
                                                 val result = ttsEngine.synthesizeUnlimited(
@@ -540,6 +541,7 @@ fun AwazMainScreen(
                                                     ratePercent = speedPercent.roundToInt(),
                                                     pitchHz = pitchHz.roundToInt(),
                                                     engineMode = engineMode,
+                                                    apiCreds = apiCreds,
                                                     colabUrl = colabUrl,
                                                     outputDir = profileManager.historyDir,
                                                     onProgress = { msg ->
@@ -558,7 +560,8 @@ fun AwazMainScreen(
                                                 profileManager.addHistory(item)
                                                 historyItems = profileManager.getHistory()
                                                 player.playFile(result.file, item.title, item.voiceLabel)
-                                                statusMessage = "Ready (${result.engineUsed}) • Niche se Save ya Share karein."
+                                                val partsInfo = if (result.partsCount > 1) " (${result.partsCount} parts merged)" else ""
+                                                statusMessage = "Ready: ${result.engineUsed}$partsInfo • Niche se Save ya Share karein."
                                                 isErrorStatus = false
                                             } catch (e: Exception) {
                                                 statusMessage = e.message ?: "Audio generate nahi hua. Dobara try karein."
@@ -592,7 +595,7 @@ fun AwazMainScreen(
                                     ) {
                                         Column(modifier = Modifier.padding(top = 14.dp)) {
                                             Text(
-                                                "COLAB CLOUDFLARE URL (UNLIMITED & REALISTIC)",
+                                                "COLAB CLOUDFLARE URL (OPTIONAL)",
                                                 color = colors.accentPrimary,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -875,20 +878,27 @@ fun AwazMainScreen(
                                 }
 
                                 CleanCard {
-                                    Text(
-                                        "CLONED AWAAZ KA TEXT",
-                                        color = colors.textSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 0.9.sp
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "CLONED AWAAZ KA TEXT",
+                                            color = colors.textSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.9.sp
+                                        )
+                                        CleanBadge("FULL SCRIPT", colors.emerald)
+                                    }
                                     Spacer(modifier = Modifier.height(8.dp))
                                     OutlinedTextField(
                                         value = cloneText,
                                         onValueChange = { cloneText = it },
                                         placeholder = { Text("Cloned awaaz mein kya bulwana hai?", color = colors.textMuted) },
                                         minLines = 3,
-                                        maxLines = 8,
+                                        maxLines = 9,
                                         shape = RoundedCornerShape(14.dp),
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedBorderColor = colors.accentPrimary,
@@ -943,7 +953,7 @@ fun AwazMainScreen(
                                 }
 
                                 PrimaryActionButton(
-                                    text = if (isCloning) "Cloning Realistic Voice..." else "Clone & Play Voice",
+                                    text = if (isCloning) "Cloning Full Script..." else "Clone & Play Voice",
                                     loading = isCloning,
                                     leadingIcon = {
                                         if (isCloning) {
@@ -975,6 +985,7 @@ fun AwazMainScreen(
                                                 cloneEngine.cloneVoice(
                                                     backend = cloneBackend,
                                                     customUrl = if (cloneBackend == CloneBackend.COLAB_ULTRA) colabUrl else "",
+                                                    hfToken = apiCreds.hfToken,
                                                     referenceAudio = File(refProf.filePath),
                                                     text = cloneText,
                                                     languageCode = cloneLang.cloneLangCode,
@@ -998,7 +1009,7 @@ fun AwazMainScreen(
                                                 profileManager.addHistory(item)
                                                 historyItems = profileManager.getHistory()
                                                 player.playFile(outFile, item.title, item.voiceLabel)
-                                                statusMessage = "Realistic cloned voice ready! Niche se Save ya Share karein."
+                                                statusMessage = "Poori cloned voice ready! Niche se Save ya Share karein."
                                                 isErrorStatus = false
                                             } catch (e: Exception) {
                                                 statusMessage = e.message ?: "Voice cloning fail ho gayi."
@@ -1120,11 +1131,11 @@ fun AwazMainScreen(
             }
         }
 
-        // Animated Slide-In Menu Drawer Overlay (with outside tap & cut button)
         AnimatedMenuDrawerOverlay(
             visible = showMenuDrawer,
             isDarkMode = isDarkMode,
             savedCount = historyItems.size,
+            activeApisCount = apiCreds.activeCount,
             onToggleDarkMode = onToggleDarkMode,
             onOpenSettings = { showSettingsSheet = true },
             onDismiss = { showMenuDrawer = false }
@@ -1134,11 +1145,19 @@ fun AwazMainScreen(
     if (showSettingsSheet) {
         SettingsBottomSheet(
             selectedEngineMode = engineMode,
+            apiCredentials = apiCreds,
             historyCount = historyItems.size,
             onSelectEngineMode = { mode ->
                 engineMode = mode
                 profileManager.setEngineMode(mode)
                 statusMessage = "Engine updated: ${mode.title}"
+                isErrorStatus = false
+            },
+            onSaveApiCredentials = { newCreds ->
+                apiCreds = newCreds
+                profileManager.saveApiCredentials(newCreds)
+                Toast.makeText(context, "API Keys save ho gayi!", Toast.LENGTH_SHORT).show()
+                statusMessage = "Settings saved (${newCreds.activeCount} active API key/token)."
                 isErrorStatus = false
             },
             onResetTuning = {
@@ -1248,14 +1267,13 @@ private fun AppTopHeader(
                     letterSpacing = (-0.3).sp
                 )
                 Text(
-                    text = "AI Voice & Cloning",
+                    text = "Human AI Voice & Cloning",
                     color = colors.textSecondary,
                     fontSize = 12.sp
                 )
             }
         }
 
-        // Top Menu Button
         Surface(
             onClick = onMenuClick,
             modifier = Modifier.size(44.dp),

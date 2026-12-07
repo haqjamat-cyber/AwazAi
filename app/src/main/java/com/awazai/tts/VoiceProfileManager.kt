@@ -7,7 +7,7 @@ import java.io.File
 
 class VoiceProfileManager(private val context: Context) {
 
-    private val prefs = context.getSharedPreferences("awazai_v5_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("awazai_v6_prefs", Context.MODE_PRIVATE)
 
     val profilesDir: File
         get() = File(context.filesDir, "voice_profiles").apply { mkdirs() }
@@ -26,6 +26,26 @@ class VoiceProfileManager(private val context: Context) {
 
     fun setEngineMode(mode: TtsEngineMode) {
         prefs.edit().putString("tts_engine_mode", mode.id).apply()
+    }
+
+    fun getApiCredentials(): ApiCredentials = ApiCredentials(
+        elevenLabsKey = prefs.getString("api_elevenlabs_key", "") ?: "",
+        elevenLabsVoiceId = prefs.getString("api_elevenlabs_voice_id", "") ?: "",
+        sarvamApiKey = prefs.getString("api_sarvam_key", "") ?: "",
+        fishApiKey = prefs.getString("api_fish_key", "") ?: "",
+        fishReferenceId = prefs.getString("api_fish_ref_id", "") ?: "",
+        hfToken = prefs.getString("api_hf_token", "") ?: ""
+    )
+
+    fun saveApiCredentials(creds: ApiCredentials) {
+        prefs.edit()
+            .putString("api_elevenlabs_key", creds.elevenLabsKey.trim())
+            .putString("api_elevenlabs_voice_id", creds.elevenLabsVoiceId.trim())
+            .putString("api_sarvam_key", creds.sarvamApiKey.trim())
+            .putString("api_fish_key", creds.fishApiKey.trim())
+            .putString("api_fish_ref_id", creds.fishReferenceId.trim())
+            .putString("api_hf_token", creds.hfToken.trim())
+            .apply()
     }
 
     fun getColabUrl(): String = prefs.getString("colab_url", "") ?: ""

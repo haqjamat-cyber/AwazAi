@@ -5,27 +5,63 @@ enum class VoiceGender(val label: String) {
     MALE("Male")
 }
 
-enum class TtsEngineMode(val id: String, val title: String, val subtitle: String) {
+enum class TtsEngineMode(val id: String, val title: String, val subtitle: String, val badge: String) {
     AUTO_SMART(
         id = "auto",
-        title = "Auto Smart (Zero Error)",
-        subtitle = "Online Neural Voices + Automatic Backup Engine"
+        title = "Auto Smart (Best Quality)",
+        subtitle = "Active API Key -> Microsoft Neural -> Kokoro-82M -> Backup",
+        badge = "SMART"
+    ),
+    ELEVENLABS_API(
+        id = "elevenlabs",
+        title = "ElevenLabs Human AI",
+        subtitle = "Ultra-Realistic Human Voice (API Key in Settings)",
+        badge = "REALISTIC"
+    ),
+    SARVAM_API(
+        id = "sarvam",
+        title = "Sarvam AI (Indian)",
+        subtitle = "Natural Desi Hindi, Hinglish, Bengali & Indian Accents",
+        badge = "INDIAN"
+    ),
+    FISH_AUDIO_API(
+        id = "fish",
+        title = "Fish Audio AI",
+        subtitle = "Expressive Multilingual Voice & Custom Voice IDs",
+        badge = "EXPRESSIVE"
     ),
     ONLINE_ONLY(
         id = "online",
-        title = "Online Neural Only",
-        subtitle = "Microsoft Neural & Cloud TTS (Internet Required)"
+        title = "Free Online Neural Only",
+        subtitle = "Microsoft Neural + Free Kokoro-82M (No API Key Needed)",
+        badge = "FREE"
     ),
     OFFLINE_DEVICE(
         id = "offline",
         title = "Offline Built-in Voice",
-        subtitle = "100% Offline Device Neural Engine (No Internet)"
+        subtitle = "100% Offline Device Engine (Full Unlimited Script)",
+        badge = "OFFLINE"
     );
 
     companion object {
         fun fromId(id: String?): TtsEngineMode =
             entries.firstOrNull { it.id == id } ?: AUTO_SMART
     }
+}
+
+data class ApiCredentials(
+    val elevenLabsKey: String = "",
+    val elevenLabsVoiceId: String = "",
+    val sarvamApiKey: String = "",
+    val fishApiKey: String = "",
+    val fishReferenceId: String = "",
+    val hfToken: String = ""
+) {
+    val hasElevenLabs: Boolean get() = elevenLabsKey.trim().isNotBlank()
+    val hasSarvam: Boolean get() = sarvamApiKey.trim().isNotBlank()
+    val hasFish: Boolean get() = fishApiKey.trim().isNotBlank()
+    val hasHfToken: Boolean get() = hfToken.trim().isNotBlank()
+    val activeCount: Int get() = listOf(hasElevenLabs, hasSarvam, hasFish, hasHfToken).count { it }
 }
 
 data class LanguageOption(
@@ -35,7 +71,8 @@ data class LanguageOption(
     val tag: String,
     val sampleText: String,
     val cloneLangCode: String,
-    val googleTtsCode: String
+    val googleTtsCode: String,
+    val sarvamCode: String
 )
 
 data class NeuralVoice(
@@ -55,13 +92,6 @@ enum class CloneBackend(
     val badge: String,
     val defaultSpaceUrl: String
 ) {
-    COLAB_ULTRA(
-        id = "colab_ultra",
-        title = "Colab Ultra-HD Server",
-        subtitle = "100% Exact Realistic Clone • Unlimited Length • Zero Queue",
-        badge = "BEST",
-        defaultSpaceUrl = ""
-    ),
     HF_CHATTERBOX(
         id = "hf_chatterbox",
         title = "Chatterbox Multilingual AI",
@@ -82,6 +112,13 @@ enum class CloneBackend(
         subtitle = "Classic Realistic Multilingual Voice Cloning",
         badge = "FREE HF",
         defaultSpaceUrl = "https://coqui-xtts.hf.space"
+    ),
+    COLAB_ULTRA(
+        id = "colab_ultra",
+        title = "Colab Ultra-HD Server",
+        subtitle = "100% Exact Realistic Clone • Unlimited Length • Zero Queue",
+        badge = "COLAB",
+        defaultSpaceUrl = ""
     )
 }
 
@@ -112,7 +149,8 @@ object VoiceCatalog {
             tag = "IN",
             sampleText = "नमस्ते! आवाज़ एआई में आपका स्वागत है। यह सौ प्रतिशत फ्री और एकदम असली जैसी एआई आवाज़ है।",
             cloneLangCode = "hi",
-            googleTtsCode = "hi"
+            googleTtsCode = "hi",
+            sarvamCode = "hi-IN"
         ),
         LanguageOption(
             code = "ur",
@@ -121,7 +159,8 @@ object VoiceCatalog {
             tag = "UR",
             sampleText = "السلام علیکم! آواز اے آئی میں خوش آمدید۔ یہ بالکل قدرتی اور حقیقت پسندانہ اے آئی آواز ہے۔",
             cloneLangCode = "hi",
-            googleTtsCode = "ur"
+            googleTtsCode = "ur",
+            sarvamCode = "hi-IN"
         ),
         LanguageOption(
             code = "bn",
@@ -130,16 +169,18 @@ object VoiceCatalog {
             tag = "BN",
             sampleText = "নমস্কার! আওয়াজ এআই-তে আপনাকে স্বাগতম। এটি সম্পূর্ণ ফ্রি এবং একদম বাস্তবসম্মত এআই ভয়েস।",
             cloneLangCode = "bn",
-            googleTtsCode = "bn"
+            googleTtsCode = "bn",
+            sarvamCode = "bn-IN"
         ),
         LanguageOption(
             code = "en-in",
             name = "English (India)",
             nativeName = "Indian English",
             tag = "IN",
-            sampleText = "Welcome to AwazAI! Generate unlimited, realistic neural voices directly from your phone.",
+            sampleText = "Welcome to AwazAI! Generate unlimited, realistic human voices directly from your phone.",
             cloneLangCode = "en",
-            googleTtsCode = "en"
+            googleTtsCode = "en",
+            sarvamCode = "en-IN"
         ),
         LanguageOption(
             code = "en-global",
@@ -148,7 +189,8 @@ object VoiceCatalog {
             tag = "EN",
             sampleText = "Experience clear artificial intelligence voice synthesis with natural pronunciation and emotion.",
             cloneLangCode = "en",
-            googleTtsCode = "en"
+            googleTtsCode = "en",
+            sarvamCode = "en-IN"
         ),
         LanguageOption(
             code = "ar",
@@ -157,7 +199,8 @@ object VoiceCatalog {
             tag = "AR",
             sampleText = "مرحباً بكم في تطبيق آواز الذكي لتوليد الأصوات الطبيعية بدقة عالية.",
             cloneLangCode = "ar",
-            googleTtsCode = "ar"
+            googleTtsCode = "ar",
+            sarvamCode = "en-IN"
         ),
         LanguageOption(
             code = "fa",
@@ -166,7 +209,8 @@ object VoiceCatalog {
             tag = "FA",
             sampleText = "سلام! به آواز هوشمند خوش آمدید. این یک صدای طبیعی و باکیفیت است.",
             cloneLangCode = "ar",
-            googleTtsCode = "fa"
+            googleTtsCode = "fa",
+            sarvamCode = "en-IN"
         ),
         LanguageOption(
             code = "tr",
@@ -175,7 +219,8 @@ object VoiceCatalog {
             tag = "TR",
             sampleText = "Merhaba! AwazAI uygulamasına hoş geldiniz. Sınırsız ve gerçekçi sesler oluşturun.",
             cloneLangCode = "tr",
-            googleTtsCode = "tr"
+            googleTtsCode = "tr",
+            sarvamCode = "en-IN"
         ),
         LanguageOption(
             code = "mr",
@@ -184,7 +229,8 @@ object VoiceCatalog {
             tag = "MR",
             sampleText = "नमस्कार! आवाज एआय मध्ये आपले स्वागत आहे.",
             cloneLangCode = "hi",
-            googleTtsCode = "mr"
+            googleTtsCode = "mr",
+            sarvamCode = "mr-IN"
         ),
         LanguageOption(
             code = "ta",
@@ -193,7 +239,8 @@ object VoiceCatalog {
             tag = "TA",
             sampleText = "வணக்கம்! ஆவாஸ் ஏஐ செயலிக்கு உங்களை வரவேற்கிறோம்.",
             cloneLangCode = "ta",
-            googleTtsCode = "ta"
+            googleTtsCode = "ta",
+            sarvamCode = "ta-IN"
         ),
         LanguageOption(
             code = "te",
@@ -202,7 +249,8 @@ object VoiceCatalog {
             tag = "TE",
             sampleText = "నమస్కారం! ఆవాజ్ ఏఐ లోకి స్వాగతం.",
             cloneLangCode = "te",
-            googleTtsCode = "te"
+            googleTtsCode = "te",
+            sarvamCode = "te-IN"
         ),
         LanguageOption(
             code = "gu",
@@ -211,7 +259,8 @@ object VoiceCatalog {
             tag = "GU",
             sampleText = "નમસ્તે! આવાઝ એઆઈ માં તમારું સ્વાગત છે.",
             cloneLangCode = "gu",
-            googleTtsCode = "gu"
+            googleTtsCode = "gu",
+            sarvamCode = "gu-IN"
         )
     )
 
