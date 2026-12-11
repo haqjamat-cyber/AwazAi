@@ -2,6 +2,9 @@ package com.awazai.tts
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -19,8 +22,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -48,7 +53,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
@@ -180,6 +189,8 @@ fun AwazCloneApp(
     var cloneBackend by remember { mutableStateOf(profileManager.getCloneBackend()) }
     var hfToken by remember { mutableStateOf(profileManager.getHfToken()) }
     var colabUrl by remember { mutableStateOf(profileManager.getColabUrl()) }
+    var colabStatusText by remember { mutableStateOf("") }
+    var isTestingColab by remember { mutableStateOf(false) }
     var makhrajGuard by remember { mutableStateOf(profileManager.isMakhrajGuardEnabled()) }
 
     var profiles by remember { mutableStateOf(profileManager.getProfiles()) }
@@ -469,7 +480,7 @@ fun AwazCloneApp(
                                     onQuickUpload = { audioPickerLauncher.launch("audio/*") }
                                 )
 
-                                // 2. LANGUAGE & CLONE ENGINE CARD
+                                // 2. LANGUAGE & UNLIMITED COLAB / HF ENGINE CARD
                                 CleanCard {
                                     AnimatedSelectorTrigger(
                                         label = "Language & Makhraj",
@@ -483,15 +494,264 @@ fun AwazCloneApp(
 
                                     Spacer(modifier = Modifier.height(14.dp))
 
-                                    AnimatedSelectorTrigger(
-                                        label = "Clone AI Engine",
-                                        valueTitle = cloneBackend.title,
-                                        valueSubtitle = cloneBackend.subtitle,
-                                        icon = Icons.Rounded.Memory,
-                                        badgeText = cloneBackend.badge,
-                                        isExpanded = showModelSheet,
-                                        onClick = { showModelSheet = true }
+                                    Text(
+                                        text = "CLONE SERVER MODE",
+                                        color = colors.textSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.9.sp,
+                                        modifier = Modifier.padding(start = 2.dp, bottom = 6.dp)
                                     )
+
+                                    val isColabSelected = cloneBackend == CloneBackend.COLAB_CUSTOM
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            onClick = {
+                                                cloneBackend = CloneBackend.COLAB_CUSTOM
+                                                profileManager.setCloneBackend(CloneBackend.COLAB_CUSTOM)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(44.dp),
+                                            shape = RoundedCornerShape(13.dp),
+                                            color = if (isColabSelected) colors.emeraldSoft else colors.canvasLight,
+                                            border = BorderStroke(1.dp, if (isColabSelected) colors.emerald else colors.borderLight)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.padding(horizontal = 8.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Bolt,
+                                                    null,
+                                                    tint = if (isColabSelected) colors.emerald else colors.textSecondary,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    "Colab Unlimited",
+                                                    color = if (isColabSelected) colors.emerald else colors.textPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.5.sp,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
+                                            onClick = {
+                                                if (cloneBackend == CloneBackend.COLAB_CUSTOM) {
+                                                    cloneBackend = CloneBackend.AUTO_SMART
+                                                    profileManager.setCloneBackend(CloneBackend.AUTO_SMART)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(44.dp),
+                                            shape = RoundedCornerShape(13.dp),
+                                            color = if (!isColabSelected) colors.accentSoft else colors.canvasLight,
+                                            border = BorderStroke(1.dp, if (!isColabSelected) colors.accentPrimary else colors.borderLight)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.padding(horizontal = 8.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Memory,
+                                                    null,
+                                                    tint = if (!isColabSelected) colors.accentPrimary else colors.textSecondary,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    "Free HF Cloud",
+                                                    color = if (!isColabSelected) colors.accentPrimary else colors.textPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.5.sp,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    AnimatedVisibility(
+                                        visible = isColabSelected,
+                                        enter = expandVertically() + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 12.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(colors.canvasLight)
+                                                .border(1.dp, colors.borderLight, RoundedCornerShape(16.dp))
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    "FREE COLAB T4 GPU SERVER",
+                                                    color = colors.emerald,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.7.sp
+                                                )
+                                                CleanBadge(
+                                                    text = if (colabStatusText.startsWith("Connected")) "ONLINE" else "NO LIMIT",
+                                                    color = colors.emerald
+                                                )
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Surface(
+                                                    onClick = {
+                                                        try {
+                                                            val notebookUrl = "https://colab.research.google.com/github/haqjamat-cyber/AwazAi/blob/main/colab/AwazAI_Colab_Server.ipynb"
+                                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(notebookUrl)))
+                                                        } catch (e: Exception) {
+                                                            Toast.makeText(context, "Browser open error: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(42.dp),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = colors.accentSoft,
+                                                    border = BorderStroke(1.dp, colors.accentBorder)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center
+                                                    ) {
+                                                        Icon(Icons.Rounded.OpenInNew, null, tint = colors.accentPrimary, modifier = Modifier.size(16.dp))
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("1. Open Colab GPU", color = colors.accentPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    }
+                                                }
+
+                                                Surface(
+                                                    onClick = {
+                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                        val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                                                        if (clipText.startsWith("http")) {
+                                                            colabUrl = clipText
+                                                            profileManager.saveColabUrl(clipText)
+                                                            colabStatusText = ""
+                                                            Toast.makeText(context, "Colab URL paste & save ho gaya!", Toast.LENGTH_SHORT).show()
+                                                        } else {
+                                                            Toast.makeText(context, "Clipboard mein koi https:// URL nahi mila.", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    },
+                                                    modifier = Modifier.height(42.dp),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = colors.cardSurface,
+                                                    border = BorderStroke(1.dp, colors.borderLight)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center,
+                                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.ContentPaste, null, tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+                                                        Spacer(modifier = Modifier.width(5.dp))
+                                                        Text("2. Paste", color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                                    }
+                                                }
+                                            }
+
+                                            OutlinedTextField(
+                                                value = colabUrl,
+                                                onValueChange = {
+                                                    colabUrl = it
+                                                    profileManager.saveColabUrl(it)
+                                                    colabStatusText = ""
+                                                },
+                                                placeholder = {
+                                                    Text("https://xxxx.trycloudflare.com", color = colors.textMuted, fontSize = 12.5.sp)
+                                                },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(12.dp),
+                                                trailingIcon = {
+                                                    IconButton(
+                                                        enabled = !isTestingColab && colabUrl.isNotBlank(),
+                                                        onClick = {
+                                                            scope.launch {
+                                                                isTestingColab = true
+                                                                try {
+                                                                    statusMessage = "Colab GPU server check ho raha hai..."
+                                                                    isErrorStatus = false
+                                                                    val ok = cloneEngine.testCustomServer(colabUrl, hfToken)
+                                                                    colabStatusText = ok
+                                                                    statusMessage = ok
+                                                                    Toast.makeText(context, ok, Toast.LENGTH_SHORT).show()
+                                                                } catch (e: Exception) {
+                                                                    colabStatusText = ""
+                                                                    statusMessage = "Colab connect nahi hua: ${e.message}"
+                                                                    isErrorStatus = true
+                                                                } finally {
+                                                                    isTestingColab = false
+                                                                }
+                                                            }
+                                                        }
+                                                    ) {
+                                                        if (isTestingColab) {
+                                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.emerald)
+                                                        } else {
+                                                            Icon(Icons.Rounded.CloudDone, "Test Connection", tint = colors.emerald)
+                                                        }
+                                                    }
+                                                },
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    focusedBorderColor = colors.emerald,
+                                                    unfocusedBorderColor = colors.borderLight,
+                                                    focusedContainerColor = colors.cardSurface,
+                                                    unfocusedContainerColor = colors.cardSurface,
+                                                    focusedTextColor = colors.textPrimary,
+                                                    unfocusedTextColor = colors.textPrimary
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+
+                                            Text(
+                                                text = if (colabStatusText.isNotBlank()) colabStatusText
+                                                else "Colab mein T4 GPU chunein -> 1 Play button dabayein -> trycloudflare link copy karke Paste kar dein.",
+                                                color = if (colabStatusText.startsWith("Connected")) colors.emerald else colors.textMuted,
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp
+                                            )
+                                        }
+                                    }
+
+                                    AnimatedVisibility(
+                                        visible = !isColabSelected,
+                                        enter = expandVertically() + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut()
+                                    ) {
+                                        Column(modifier = Modifier.padding(top = 12.dp)) {
+                                            AnimatedSelectorTrigger(
+                                                label = "HF Cloud Model",
+                                                valueTitle = cloneBackend.title,
+                                                valueSubtitle = cloneBackend.subtitle,
+                                                icon = Icons.Rounded.Memory,
+                                                badgeText = cloneBackend.badge,
+                                                isExpanded = showModelSheet,
+                                                onClick = { showModelSheet = true }
+                                            )
+                                        }
+                                    }
                                 }
 
                                 // 3. UNLIMITED SCRIPT + MAKHRAJ GUARD CARD

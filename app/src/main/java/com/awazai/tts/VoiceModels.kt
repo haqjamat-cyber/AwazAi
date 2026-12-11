@@ -74,15 +74,15 @@ enum class CloneBackend(
     ),
     COLAB_CUSTOM(
         id = "colab_custom",
-        title = "Custom Space / Colab",
-        subtitle = "Apna HF Space URL ya Colab URL (Zero Queue)",
-        badge = "CUSTOM",
+        title = "Colab Unlimited GPU",
+        subtitle = "100% Free T4 GPU • Unlimited Script • Exact Match",
+        badge = "UNLIMITED",
         defaultSpaceUrl = ""
     );
 
     companion object {
         fun fromId(id: String?): CloneBackend =
-            entries.firstOrNull { it.id == id } ?: AUTO_SMART
+            entries.firstOrNull { it.id == id } ?: COLAB_CUSTOM
     }
 }
 

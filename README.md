@@ -1,9 +1,8 @@
-# AwazAI v8
+# AwazAI v9
 
-Dedicated, Unlimited AI Voice Cloning Android App (Kotlin + Jetpack Compose) with Dynamic Gradio Auto-Schema Resolver, Unlimited Voice Vault, Full-Script Merger, and Makhraj Guard.
+Dedicated Unlimited AI Voice Cloning Android App (Kotlin + Jetpack Compose) with Built-In 1-Tap Free Colab T4 GPU Quick-Connect, Unlimited Voice Vault, Full-Script Merger, and Makhraj Guard.
 
-## What's New in v8
-- **Dynamic Gradio `/gradio_api/info` Auto-Schema Resolver:** Automatically detects each Space's live cloning endpoint, parameter order, defaults, and exact language enum values — fixing `event: error / data: null` crashes permanently.
-- **Full Gradio 5 `FileData` Support:** Includes `url`, `size`, and `is_stream` metadata so ZeroGPU worker nodes always resolve uploaded reference audio cleanly.
-- **Extra Free Engine (`F5-TTS Zero-Shot`) + Custom HF Space Support:** Paste any duplicated Hugging Face Space URL (`huggingface.co/spaces/...` or `*.hf.space`) or Colab URL directly in Settings.
-- **UI Badge & Preset Polish:** Fixed vertical badge wrapping (`MAKHRAJ ON`, `BEST`) and `Bayan` preset clipping.
+## What's New in v9
+- **Built-In Colab Unlimited GPU Card on Main Screen:** One-tap **Open Colab GPU** button, one-tap **Paste** clipboard button, and live **Connect** indicator right on the Clone tab.
+- **1-Click Colab Server Notebook:** Single-cell startup with automatic package caching, Makhraj temperature tuning, and unlimited script chunking & merging.
+- **Free HF Cloud Fallback Still Included:** Switch between `Colab Unlimited` and `Free HF Cloud` with 1 tap anytime.

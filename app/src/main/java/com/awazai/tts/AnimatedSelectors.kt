@@ -343,7 +343,7 @@ fun AnimatedMenuDrawerOverlay(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "AwazAI • v8.0",
+                            text = "AwazAI • v9.0",
                             color = colors.textPrimary,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
@@ -474,7 +474,7 @@ fun CloneSettingsSheet(
                             Text(model.title, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                             CleanBadge(
                                 text = model.badge,
-                                color = if (model == CloneBackend.AUTO_SMART || model == CloneBackend.HF_CHATTERBOX) colors.emerald else colors.accentPrimary
+                                color = if (model == CloneBackend.COLAB_CUSTOM || model == CloneBackend.AUTO_SMART) colors.emerald else colors.accentPrimary
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -1243,7 +1243,7 @@ fun CloneModelSelectorSheet(
                             Text(model.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             CleanBadge(
                                 text = model.badge,
-                                color = if (model == CloneBackend.AUTO_SMART || model == CloneBackend.HF_CHATTERBOX) colors.emerald else colors.accentPrimary
+                                color = if (model == CloneBackend.COLAB_CUSTOM || model == CloneBackend.AUTO_SMART) colors.emerald else colors.accentPrimary
                             )
                         }
                         Spacer(modifier = Modifier.height(3.dp))

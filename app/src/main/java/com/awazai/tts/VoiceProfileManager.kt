@@ -25,8 +25,16 @@ class VoiceProfileManager(private val context: Context) {
         prefs.edit().putBoolean("makhraj_guard", enabled).apply()
     }
 
-    fun getCloneBackend(): CloneBackend =
-        CloneBackend.fromId(prefs.getString("clone_backend", CloneBackend.AUTO_SMART.id))
+    fun getCloneBackend(): CloneBackend {
+        if (!prefs.getBoolean("v9_colab_default_migrated", false)) {
+            prefs.edit()
+                .putString("clone_backend", CloneBackend.COLAB_CUSTOM.id)
+                .putBoolean("v9_colab_default_migrated", true)
+                .apply()
+            return CloneBackend.COLAB_CUSTOM
+        }
+        return CloneBackend.fromId(prefs.getString("clone_backend", CloneBackend.COLAB_CUSTOM.id))
+    }
 
     fun setCloneBackend(backend: CloneBackend) {
         prefs.edit().putString("clone_backend", backend.id).apply()

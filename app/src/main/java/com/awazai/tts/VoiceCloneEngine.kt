@@ -109,7 +109,7 @@ class VoiceCloneEngine {
         if (backend == CloneBackend.COLAB_CUSTOM) {
             val activeUrl = normalizeSpaceOrServerUrl(customUrl)
             if (!activeUrl.startsWith("http")) {
-                throw IllegalArgumentException("Settings mein Custom Space / Colab URL daalein, ya Auto Smart Failover chunein.")
+                throw IllegalArgumentException("Pehle upar Open Colab GPU par tap karke Colab chalayein aur uska https://...trycloudflare.com link yahan Paste karein.")
             }
             if (activeUrl.contains(".hf.space", true)) {
                 val (f, parts) = cloneFullScriptViaGradioSpace(
@@ -134,12 +134,13 @@ class VoiceCloneEngine {
                     referenceAudio = referenceAudio,
                     text = cleanedText,
                     languageCode = preparedScript.effectiveLangCode,
+                    temperature = preparedScript.temperature,
                     expressiveness = expressiveness,
                     voiceSimilarity = voiceSimilarity,
                     outputFile = outputFile,
                     onProgress = onProgress
                 )
-                return@withContext CloneResult(f, "Custom GPU Server", splitCloneChunks(cleanedText, 220).size)
+                return@withContext CloneResult(f, "Colab Unlimited GPU", splitCloneChunks(cleanedText, 220).size)
             }
         }
 
@@ -218,6 +219,7 @@ class VoiceCloneEngine {
         referenceAudio: File,
         text: String,
         languageCode: String,
+        temperature: Double,
         expressiveness: Float,
         voiceSimilarity: Float,
         outputFile: File,
@@ -240,6 +242,7 @@ class VoiceCloneEngine {
             .addFormDataPart("language", languageCode)
             .addFormDataPart("exaggeration", String.format(Locale.US, "%.2f", exaggeration))
             .addFormDataPart("cfg_weight", String.format(Locale.US, "%.2f", cfgWeight))
+            .addFormDataPart("temperature", String.format(Locale.US, "%.2f", temperature))
             .build()
 
         val req = Request.Builder()
@@ -314,7 +317,8 @@ class VoiceCloneEngine {
                 val partLabel = if (chunks.size > 1) " (Part ${idx + 1}/${chunks.size})" else ""
                 onProgress("$backendName: Awaaz clone ho rahi hai$partLabel...")
 
-                val rs = schema; val (workingPrefix, workingEndpoint, eventId) = if (rs != null) {
+                val rs = schema
+                val (workingPrefix, workingEndpoint, eventId) = if (rs != null) {
                     val dynamicPayload = buildPayloadFromSchema(
                         parameters = rs.parameters,
                         chunkText = chunkText,
