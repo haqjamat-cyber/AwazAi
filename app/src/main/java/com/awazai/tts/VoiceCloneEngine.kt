@@ -314,9 +314,9 @@ class VoiceCloneEngine {
                 val partLabel = if (chunks.size > 1) " (Part ${idx + 1}/${chunks.size})" else ""
                 onProgress("$backendName: Awaaz clone ho rahi hai$partLabel...")
 
-                val (workingPrefix, workingEndpoint, eventId) = if (schema != null) {
+                val rs = schema; val (workingPrefix, workingEndpoint, eventId) = if (rs != null) {
                     val dynamicPayload = buildPayloadFromSchema(
-                        parameters = schema.parameters,
+                        parameters = rs.parameters,
                         chunkText = chunkText,
                         languageCode = languageCode,
                         fileDataObj = fileDataObj,
@@ -329,8 +329,8 @@ class VoiceCloneEngine {
                     startGradioCall(
                         baseUrl = baseUrl,
                         hfToken = activeToken,
-                        preferredPrefix = schema.apiPrefix,
-                        endpoints = listOf(schema.endpointName),
+                        preferredPrefix = rs.apiPrefix,
+                        endpoints = listOf(rs.endpointName),
                         payloadData = dynamicPayload
                     )
                 } else {
@@ -394,10 +394,10 @@ class VoiceCloneEngine {
                     if (hfToken.isNotBlank()) header("Authorization", "Bearer $hfToken")
                 }.build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) continue
+                    if (!resp.isSuccessful) return@use
                     val raw = resp.body?.string().orEmpty()
                     val json = JSONObject(raw)
-                    val named = json.optJSONObject("named_endpoints") ?: continue
+                    val named = json.optJSONObject("named_endpoints") ?: return@use
 
                     var bestSchema: GradioEndpointSchema? = null
                     var bestScore = Int.MIN_VALUE
