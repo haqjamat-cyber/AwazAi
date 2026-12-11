@@ -1,9 +1,9 @@
-# AwazAI v7
+# AwazAI v8
 
-Dedicated, Unlimited AI Voice Cloning Android App (Kotlin + Jetpack Compose) with Saved Voice Vault, Auto Audio Preprocessor, Full-Script Merger, and Makhraj Guard.
+Dedicated, Unlimited AI Voice Cloning Android App (Kotlin + Jetpack Compose) with Dynamic Gradio Auto-Schema Resolver, Unlimited Voice Vault, Full-Script Merger, and Makhraj Guard.
 
-## What's New in v7
-- **Pure Voice Cloning Focus:** Removed robotic standard TTS and paid API clutter; redesigned cleanly around **Clone**, **My Voices (Unlimited Vault)**, and **Library**.
-- **Unlimited Saved Voice Vault:** Record or import unlimited voices, automatically cleaned & normalized to 24kHz mono WAV (`AudioStitcher.preprocessReferenceAudio`), name/tag/edit them, and reuse any saved voice anytime with 1 tap.
-- **Makhraj Guard (`MakhrajHelper.kt`):** Auto-protects Urdu/Hindi Nukta words (`क़ ख़ ग़ ज़ फ़`), preserves Arabic Tashkeel/Harakaat (`َ ِ ُ ّ ْ`), auto-matches script & language code, and provides one-tap Makhraj chips + crisp articulation tuning.
-- **Unlimited Script Merging + Smart Failover:** Splits long scripts at natural sentence pauses, auto-fails over across free cloning engines (`Chatterbox` / `XTTS-v2` / `IndicF5`), and merges all parts into one seamless WAV file.
+## What's New in v8
+- **Dynamic Gradio `/gradio_api/info` Auto-Schema Resolver:** Automatically detects each Space's live cloning endpoint, parameter order, defaults, and exact language enum values — fixing `event: error / data: null` crashes permanently.
+- **Full Gradio 5 `FileData` Support:** Includes `url`, `size`, and `is_stream` metadata so ZeroGPU worker nodes always resolve uploaded reference audio cleanly.
+- **Extra Free Engine (`F5-TTS Zero-Shot`) + Custom HF Space Support:** Paste any duplicated Hugging Face Space URL (`huggingface.co/spaces/...` or `*.hf.space`) or Colab URL directly in Settings.
+- **UI Badge & Preset Polish:** Fixed vertical badge wrapping (`MAKHRAJ ON`, `BEST`) and `Bayan` preset clipping.

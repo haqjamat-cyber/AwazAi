@@ -1274,7 +1274,7 @@ fun AwazCloneApp(
                     try {
                         statusMessage = "Server check ho raha hai..."
                         isErrorStatus = false
-                        val ok = cloneEngine.testColabServer(url)
+                        val ok = cloneEngine.testCustomServer(url, hfToken)
                         statusMessage = ok
                         Toast.makeText(context, ok, Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) {

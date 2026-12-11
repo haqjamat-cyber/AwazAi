@@ -343,7 +343,7 @@ fun AnimatedMenuDrawerOverlay(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "AwazAI • v7.0",
+                            text = "AwazAI • v8.0",
                             color = colors.textPrimary,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
@@ -546,11 +546,11 @@ fun CloneSettingsSheet(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Custom / Colab Server URL (Optional)", color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Custom HF Space / Colab URL (Optional)", color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     OutlinedTextField(
                         value = colabDraft,
                         onValueChange = { colabDraft = it },
-                        placeholder = { Text("https://xxxx.trycloudflare.com", color = colors.textMuted, fontSize = 12.5.sp) },
+                        placeholder = { Text("https://user-space.hf.space ya Colab URL", color = colors.textMuted, fontSize = 12.5.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         trailingIcon = {
@@ -999,10 +999,11 @@ fun AnimatedSelectorTrigger(
                         Text(
                             text = title,
                             color = colors.textPrimary,
-                            fontSize = 15.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (badgeText != null) {
                             CleanBadge(text = badgeText)
@@ -1239,7 +1240,7 @@ fun CloneModelSelectorSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(model.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = colors.textPrimary)
+                            Text(model.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             CleanBadge(
                                 text = model.badge,
                                 color = if (model == CloneBackend.AUTO_SMART || model == CloneBackend.HF_CHATTERBOX) colors.emerald else colors.accentPrimary

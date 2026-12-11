@@ -22,6 +22,12 @@ data class CloneResult(
     val partsCount: Int
 )
 
+private data class GradioEndpointSchema(
+    val apiPrefix: String,
+    val endpointName: String,
+    val parameters: JSONArray
+)
+
 class VoiceCloneEngine {
 
     private val client = OkHttpClient.Builder()
@@ -32,11 +38,34 @@ class VoiceCloneEngine {
         .followSslRedirects(true)
         .build()
 
-    suspend fun testColabServer(serverUrl: String): String = withContext(Dispatchers.IO) {
-        val cleanUrl = serverUrl.trim().trimEnd('/')
+    private val languageAliases = mapOf(
+        "hi" to listOf("hi", "hindi", "hi-in", "हिन्दी"),
+        "ar" to listOf("ar", "arabic", "ar-sa", "العربية"),
+        "ur" to listOf("ur", "urdu", "hi", "ar", "hindi", "arabic"),
+        "en" to listOf("en", "english", "en-us", "en-in"),
+        "bn" to listOf("bn", "bengali", "bangla", "bn-in"),
+        "tr" to listOf("tr", "turkish", "türkçe"),
+        "mr" to listOf("mr", "marathi", "hi"),
+        "ta" to listOf("ta", "tamil"),
+        "te" to listOf("te", "telugu"),
+        "gu" to listOf("gu", "gujarati")
+    )
+
+    suspend fun testCustomServer(serverUrl: String, hfToken: String = ""): String = withContext(Dispatchers.IO) {
+        val cleanUrl = normalizeSpaceOrServerUrl(serverUrl)
         if (!cleanUrl.startsWith("http")) {
             throw IllegalArgumentException("Valid URL daalein (https://...)")
         }
+
+        // Check if it's a Hugging Face Gradio Space first
+        if (cleanUrl.contains(".hf.space", true)) {
+            val schema = discoverBestAudioEndpoint(cleanUrl, hfToken.trim())
+            if (schema != null) {
+                return@withContext "HF Space Ready: /${schema.endpointName} (${schema.parameters.length()} params)"
+            }
+            throw IllegalStateException("HF Space sleep/offline hai ya Gradio API nahi mila.")
+        }
+
         val req = Request.Builder().url("$cleanUrl/health").get().build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
@@ -74,23 +103,44 @@ class VoiceCloneEngine {
             throw IllegalArgumentException("Cloned awaaz mein kya bulwana hai, wo script likhein.")
         }
 
-        // Custom Colab Server mode
+        val cleanToken = hfToken.trim()
+
+        // Custom Server / Custom HF Space mode
         if (backend == CloneBackend.COLAB_CUSTOM) {
-            val activeUrl = customUrl.trim().trimEnd('/')
+            val activeUrl = normalizeSpaceOrServerUrl(customUrl)
             if (!activeUrl.startsWith("http")) {
-                throw IllegalArgumentException("Settings mein Custom Server URL daalein, ya Auto Smart Failover chunein.")
+                throw IllegalArgumentException("Settings mein Custom Space / Colab URL daalein, ya Auto Smart Failover chunein.")
             }
-            val f = cloneViaColabFastApi(
-                baseUrl = activeUrl,
-                referenceAudio = referenceAudio,
-                text = cleanedText,
-                languageCode = preparedScript.effectiveLangCode,
-                expressiveness = expressiveness,
-                voiceSimilarity = voiceSimilarity,
-                outputFile = outputFile,
-                onProgress = onProgress
-            )
-            return@withContext CloneResult(f, "Custom GPU Server", splitCloneChunks(cleanedText, 220).size)
+            if (activeUrl.contains(".hf.space", true)) {
+                val (f, parts) = cloneFullScriptViaGradioSpace(
+                    backendName = "Custom HF Space",
+                    backend = CloneBackend.COLAB_CUSTOM,
+                    baseUrl = activeUrl,
+                    hfToken = cleanToken,
+                    referenceAudio = referenceAudio,
+                    text = cleanedText,
+                    languageCode = preparedScript.effectiveLangCode,
+                    temperature = preparedScript.temperature,
+                    sampleTranscript = sampleTranscript,
+                    expressiveness = expressiveness,
+                    voiceSimilarity = voiceSimilarity,
+                    outputFile = outputFile,
+                    onProgress = onProgress
+                )
+                return@withContext CloneResult(f, "Custom HF Space", parts)
+            } else {
+                val f = cloneViaColabFastApi(
+                    baseUrl = activeUrl,
+                    referenceAudio = referenceAudio,
+                    text = cleanedText,
+                    languageCode = preparedScript.effectiveLangCode,
+                    expressiveness = expressiveness,
+                    voiceSimilarity = voiceSimilarity,
+                    outputFile = outputFile,
+                    onProgress = onProgress
+                )
+                return@withContext CloneResult(f, "Custom GPU Server", splitCloneChunks(cleanedText, 220).size)
+            }
         }
 
         // Build ordered failover chain when AUTO_SMART is selected
@@ -98,24 +148,35 @@ class VoiceCloneEngine {
             CloneBackend.AUTO_SMART -> {
                 val indicLangs = setOf("bn", "ta", "te", "gu")
                 if (preparedScript.effectiveLangCode in indicLangs) {
-                    listOf(CloneBackend.HF_INDICF5, CloneBackend.HF_CHATTERBOX, CloneBackend.HF_XTTS)
+                    listOf(
+                        CloneBackend.HF_INDICF5,
+                        CloneBackend.HF_CHATTERBOX,
+                        CloneBackend.HF_F5TTS,
+                        CloneBackend.HF_XTTS
+                    )
                 } else {
-                    listOf(CloneBackend.HF_CHATTERBOX, CloneBackend.HF_XTTS, CloneBackend.HF_INDICF5)
+                    listOf(
+                        CloneBackend.HF_CHATTERBOX,
+                        CloneBackend.HF_INDICF5,
+                        CloneBackend.HF_F5TTS,
+                        CloneBackend.HF_XTTS
+                    )
                 }
             }
             else -> listOf(backend)
         }
 
-        var lastError: Throwable? = null
+        val failureReport = mutableListOf<String>()
         for ((attemptIdx, currentBackend) in chain.withIndex()) {
             try {
                 if (attemptIdx > 0) {
-                    onProgress("Pehla server busy tha — ${currentBackend.title} par switch kar rahe hain...")
+                    onProgress("Switching to ${currentBackend.title}...")
                 }
                 val (file, parts) = cloneFullScriptViaGradioSpace(
+                    backendName = currentBackend.title,
                     backend = currentBackend,
                     baseUrl = currentBackend.defaultSpaceUrl.trimEnd('/'),
-                    hfToken = hfToken.trim(),
+                    hfToken = cleanToken,
                     referenceAudio = referenceAudio,
                     text = cleanedText,
                     languageCode = preparedScript.effectiveLangCode,
@@ -128,14 +189,28 @@ class VoiceCloneEngine {
                 )
                 return@withContext CloneResult(file, currentBackend.title, parts)
             } catch (e: Throwable) {
-                lastError = e
+                val shortMsg = (e.message ?: "failed").take(95)
+                failureReport.add("${currentBackend.title}: $shortMsg")
             }
         }
 
+        val summary = failureReport.joinToString(" | ")
         throw IllegalStateException(
-            lastError?.message
-                ?: "Sabhi free cloning servers abhi busy hain. 1 minute baad try karein ya Settings mein apna free HF Token save karein."
+            "Clone servers fail hue — $summary"
         )
+    }
+
+    private fun normalizeSpaceOrServerUrl(raw: String): String {
+        val t = raw.trim().trimEnd('/')
+        // Convert https://huggingface.co/spaces/user/space -> https://user-space.hf.space
+        val hfSpaceRegex = Regex("^https?://huggingface\\.co/spaces/([^/]+)/([^/?#]+)", RegexOption.IGNORE_CASE)
+        val match = hfSpaceRegex.find(t)
+        if (match != null) {
+            val owner = match.groupValues[1].lowercase(Locale.US).replace("_", "-")
+            val name = match.groupValues[2].lowercase(Locale.US).replace("_", "-")
+            return "https://$owner-$name.hf.space"
+        }
+        return t
     }
 
     private fun cloneViaColabFastApi(
@@ -148,7 +223,7 @@ class VoiceCloneEngine {
         outputFile: File,
         onProgress: (String) -> Unit
     ): File {
-        onProgress("Custom Server par aapki reference voice bhej rahe hain...")
+        onProgress("Custom Server par reference voice bhej rahe hain...")
         val mimeType = detectAudioMime(referenceAudio.name)
 
         val cfgWeight = (0.38f + voiceSimilarity.coerceIn(0f, 1f) * 0.54f)
@@ -176,12 +251,12 @@ class VoiceCloneEngine {
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 val errBody = resp.body?.string()?.take(200).orEmpty()
-                throw IllegalStateException("Server error (HTTP ${resp.code}): $errBody")
+                throw IllegalStateException("HTTP ${resp.code}: $errBody")
             }
             val bytes = resp.body?.bytes()
-                ?: throw IllegalStateException("Server se audio data nahi mila.")
+                ?: throw IllegalStateException("Empty audio data")
             if (bytes.size < 500) {
-                throw IllegalStateException("Invalid audio response mila.")
+                throw IllegalStateException("Invalid audio response")
             }
             outputFile.parentFile?.mkdirs()
             FileOutputStream(outputFile).use { it.write(bytes) }
@@ -190,6 +265,7 @@ class VoiceCloneEngine {
     }
 
     private fun cloneFullScriptViaGradioSpace(
+        backendName: String,
         backend: CloneBackend,
         baseUrl: String,
         hfToken: String,
@@ -203,18 +279,32 @@ class VoiceCloneEngine {
         outputFile: File,
         onProgress: (String) -> Unit
     ): Pair<File, Int> {
-        onProgress("${backend.title}: Reference voice upload ho rahi hai...")
-        val uploadedPath = uploadToGradio(baseUrl, hfToken, referenceAudio)
+        onProgress("$backendName: Server schema check ho raha hai...")
+        // If user's token causes 401 on a public space, automatically retry without token
+        var activeToken = hfToken
+        var schema = discoverBestAudioEndpoint(baseUrl, activeToken)
+        if (schema == null && activeToken.isNotBlank()) {
+            val withoutToken = discoverBestAudioEndpoint(baseUrl, "")
+            if (withoutToken != null) {
+                activeToken = ""
+                schema = withoutToken
+            }
+        }
 
+        onProgress("$backendName: Reference voice upload ho rahi hai...")
+        val (uploadedPath, filePrefix) = uploadToGradio(baseUrl, activeToken, referenceAudio)
+
+        val encodedUploadedPath = URLEncoder.encode(uploadedPath, "UTF-8").replace("%2F", "/")
         val fileDataObj = JSONObject().apply {
             put("path", uploadedPath)
+            put("url", "$baseUrl$filePrefix$encodedUploadedPath")
             put("orig_name", referenceAudio.name)
+            put("size", referenceAudio.length())
             put("mime_type", detectAudioMime(referenceAudio.name))
+            put("is_stream", false)
             put("meta", JSONObject().put("_type", "gradio.FileData"))
         }
 
-        val discovered = discoverGradioEndpoints(baseUrl, hfToken)
-        // Safe ~190-character sentence chunks so long scripts NEVER cut off early and Makhraj stays crisp!
         val chunks = splitCloneChunks(text, 190)
         val tempDir = File(outputFile.parentFile, "clone_parts_${System.currentTimeMillis()}").apply { mkdirs() }
         val partFiles = mutableListOf<File>()
@@ -222,69 +312,52 @@ class VoiceCloneEngine {
         try {
             chunks.forEachIndexed { idx, chunkText ->
                 val partLabel = if (chunks.size > 1) " (Part ${idx + 1}/${chunks.size})" else ""
-                onProgress("${backend.title}: Awaaz clone ho rahi hai$partLabel...")
+                onProgress("$backendName: Awaaz clone ho rahi hai$partLabel...")
 
-                val (candidateEndpoints, payloadData) = when (backend) {
-                    CloneBackend.HF_CHATTERBOX -> {
-                        val cfgWeight = (0.38f + voiceSimilarity.coerceIn(0f, 1f) * 0.54f).toDouble()
-                        val exag = (0.20f + expressiveness.coerceIn(0f, 1f) * 0.80f).toDouble()
-                        val data = JSONArray().apply {
-                            put(chunkText)
-                            put(languageCode)
-                            put(fileDataObj)
-                            put(exag)
-                            put(temperature)
-                            put(0)
-                            put(cfgWeight)
-                        }
-                        (listOf("generate_tts_audio", "generate", "predict") + discovered).distinct() to data
-                    }
-
-                    CloneBackend.HF_INDICF5 -> {
-                        val refText = sampleTranscript.ifBlank {
-                            "नमस्ते, यह मेरी असली आवाज़ का साफ़ सैंपल है।"
-                        }
-                        val data = JSONArray().apply {
-                            put(chunkText)
-                            put(fileDataObj)
-                            put(refText)
-                        }
-                        (listOf("synthesize_speech", "generate", "predict") + discovered).distinct() to data
-                    }
-
-                    CloneBackend.HF_XTTS -> {
-                        val xttsLang = when (languageCode) {
-                            "hi", "ar", "en", "tr" -> languageCode
-                            else -> "hi"
-                        }
-                        val data = JSONArray().apply {
-                            put(chunkText)
-                            put(xttsLang)
-                            put(fileDataObj)
-                            put(fileDataObj)
-                            put(false)
-                            put(false)
-                            put(false)
-                            put(true)
-                        }
-                        (listOf("predict", "generate") + discovered).distinct() to data
-                    }
-
-                    else -> error("Unsupported backend in Gradio runner")
+                val (workingPrefix, workingEndpoint, eventId) = if (schema != null) {
+                    val dynamicPayload = buildPayloadFromSchema(
+                        parameters = schema.parameters,
+                        chunkText = chunkText,
+                        languageCode = languageCode,
+                        fileDataObj = fileDataObj,
+                        sampleTranscript = sampleTranscript,
+                        expressiveness = expressiveness,
+                        voiceSimilarity = voiceSimilarity,
+                        temperature = temperature,
+                        backend = backend
+                    )
+                    startGradioCall(
+                        baseUrl = baseUrl,
+                        hfToken = activeToken,
+                        preferredPrefix = schema.apiPrefix,
+                        endpoints = listOf(schema.endpointName),
+                        payloadData = dynamicPayload
+                    )
+                } else {
+                    val (fallbackEndpoints, fallbackPayload) = buildFallbackPayload(
+                        backend = backend,
+                        chunkText = chunkText,
+                        languageCode = languageCode,
+                        fileDataObj = fileDataObj,
+                        sampleTranscript = sampleTranscript,
+                        expressiveness = expressiveness,
+                        voiceSimilarity = voiceSimilarity,
+                        temperature = temperature
+                    )
+                    startGradioCall(
+                        baseUrl = baseUrl,
+                        hfToken = activeToken,
+                        preferredPrefix = "/gradio_api",
+                        endpoints = fallbackEndpoints,
+                        payloadData = fallbackPayload
+                    )
                 }
 
-                val (workingPrefix, workingEndpoint, eventId) = startGradioCall(
-                    baseUrl = baseUrl,
-                    hfToken = hfToken,
-                    endpoints = candidateEndpoints,
-                    payloadData = payloadData
-                )
-
-                val sseUrl = "$baseUrl$workingPrefix/$workingEndpoint/$eventId"
-                val resultJson = readGradioSseResult(sseUrl, hfToken, partLabel, onProgress)
+                val sseUrl = "$baseUrl$workingPrefix/call/$workingEndpoint/$eventId"
+                val resultJson = readGradioSseResult(sseUrl, activeToken, backendName, partLabel, onProgress)
 
                 onProgress("Audio download ho raha hai$partLabel...")
-                val audioBytes = downloadGradioAudioWithFallback(baseUrl, hfToken, resultJson)
+                val audioBytes = downloadGradioAudioWithFallback(baseUrl, activeToken, resultJson)
 
                 val partFile = File(tempDir, "clone_part_$idx.wav")
                 FileOutputStream(partFile).use { it.write(audioBytes) }
@@ -306,6 +379,338 @@ class VoiceCloneEngine {
         }
     }
 
+    /**
+     * Dynamically reads /gradio_api/info (or /info) and selects the exact voice-cloning endpoint
+     * whose inputs take Audio + Text and whose output returns Audio.
+     */
+    private fun discoverBestAudioEndpoint(baseUrl: String, hfToken: String): GradioEndpointSchema? {
+        val infoCandidates = listOf(
+            "/gradio_api" to "$baseUrl/gradio_api/info",
+            "" to "$baseUrl/info"
+        )
+        for ((prefix, infoUrl) in infoCandidates) {
+            try {
+                val req = Request.Builder().url(infoUrl).get().apply {
+                    if (hfToken.isNotBlank()) header("Authorization", "Bearer $hfToken")
+                }.build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) continue
+                    val raw = resp.body?.string().orEmpty()
+                    val json = JSONObject(raw)
+                    val named = json.optJSONObject("named_endpoints") ?: continue
+
+                    var bestSchema: GradioEndpointSchema? = null
+                    var bestScore = Int.MIN_VALUE
+
+                    val keys = named.keys()
+                    while (keys.hasNext()) {
+                        val rawKey = keys.next()
+                        val epName = rawKey.removePrefix("/")
+                        val epObj = named.optJSONObject(rawKey) ?: continue
+                        val params = epObj.optJSONArray("parameters") ?: continue
+                        val returns = epObj.optJSONArray("returns") ?: JSONArray()
+
+                        var hasAudioReturn = false
+                        for (r in 0 until returns.length()) {
+                            val rObj = returns.optJSONObject(r) ?: continue
+                            val rComp = rObj.optString("component", "").lowercase(Locale.US)
+                            val rLabel = rObj.optString("label", "").lowercase(Locale.US)
+                            val rPy = rObj.optJSONObject("python_type")?.optString("type", "")?.lowercase(Locale.US).orEmpty()
+                            if (rComp.contains("audio") || rLabel.contains("audio") || rLabel.contains("speech") || rPy.contains("filepath")) {
+                                hasAudioReturn = true
+                            }
+                        }
+
+                        var hasAudioInput = false
+                        var hasTextInput = false
+                        for (p in 0 until params.length()) {
+                            val pObj = params.optJSONObject(p) ?: continue
+                            val pComp = pObj.optString("component", "").lowercase(Locale.US)
+                            val pPy = pObj.optJSONObject("python_type")?.optString("type", "")?.lowercase(Locale.US).orEmpty()
+                            val pType = pObj.optJSONObject("type")?.optString("type", "")?.lowercase(Locale.US).orEmpty()
+                            if (pComp.contains("audio") || pComp.contains("file") || pPy.contains("filepath") || pPy.contains("filedata")) {
+                                hasAudioInput = true
+                            } else if (pComp.contains("text") || pType == "string") {
+                                hasTextInput = true
+                            }
+                        }
+
+                        if (!hasAudioReturn || !hasTextInput) continue
+
+                        var score = 0
+                        if (hasAudioReturn) score += 50
+                        if (hasAudioInput) score += 40
+                        if (hasTextInput) score += 20
+
+                        val lowerEp = epName.lowercase(Locale.US)
+                        if (lowerEp.contains("generate") || lowerEp.contains("tts") || lowerEp.contains("synth") || lowerEp.contains("clone") || lowerEp.contains("infer")) {
+                            score += 30
+                        }
+                        if (lowerEp == "predict") score += 10
+                        if (lowerEp.contains("example") || lowerEp.contains("change") || lowerEp.contains("update") || lowerEp.contains("load") || lowerEp.contains("clear")) {
+                            score -= 80
+                        }
+                        if (lowerEp.contains("multi_speech") || lowerEp.contains("podcast") || lowerEp.contains("batch")) {
+                            score -= 25
+                        }
+
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestSchema = GradioEndpointSchema(prefix, epName, params)
+                        }
+                    }
+
+                    if (bestSchema != null) return bestSchema
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
+    /**
+     * Automatically builds the exact positional data array expected by the live Gradio Space.
+     * Prevents "event: error / data: null" caused by Space UI parameter additions or reordering.
+     */
+    private fun buildPayloadFromSchema(
+        parameters: JSONArray,
+        chunkText: String,
+        languageCode: String,
+        fileDataObj: JSONObject,
+        sampleTranscript: String,
+        expressiveness: Float,
+        voiceSimilarity: Float,
+        temperature: Double,
+        backend: CloneBackend
+    ): JSONArray {
+        val cfgWeight = (0.38f + voiceSimilarity.coerceIn(0f, 1f) * 0.54f).toDouble()
+        val exag = (0.20f + expressiveness.coerceIn(0f, 1f) * 0.80f).toDouble()
+        val data = JSONArray()
+
+        var primaryAudioAssigned = false
+        var mainTextAssigned = false
+
+        for (i in 0 until parameters.length()) {
+            val pObj = parameters.optJSONObject(i)
+            if (pObj == null) {
+                data.put(JSONObject.NULL)
+                continue
+            }
+
+            val pName = pObj.optString("parameter_name", "").lowercase(Locale.US)
+            val pLabel = pObj.optString("label", "").lowercase(Locale.US)
+            val combined = "$pName $pLabel"
+            val pComp = pObj.optString("component", "").lowercase(Locale.US)
+            val pTypeObj = pObj.optJSONObject("type")
+            val pType = pTypeObj?.optString("type", "")?.lowercase(Locale.US).orEmpty()
+            val pEnum = pTypeObj?.optJSONArray("enum")
+            val pPy = pObj.optJSONObject("python_type")?.optString("type", "")?.lowercase(Locale.US).orEmpty()
+            val hasDefault = pObj.optBoolean("parameter_has_default", false)
+            val defaultVal: Any? = if (hasDefault && !pObj.isNull("parameter_default")) {
+                pObj.opt("parameter_default")
+            } else null
+
+            // 1. Audio / File inputs
+            if (pComp.contains("audio") || pComp.contains("file") || pPy.contains("filepath") || pPy.contains("filedata")) {
+                if (!primaryAudioAssigned) {
+                    data.put(fileDataObj)
+                    primaryAudioAssigned = true
+                } else if (combined.contains("mic")) {
+                    data.put(JSONObject.NULL)
+                } else {
+                    data.put(fileDataObj)
+                }
+                continue
+            }
+
+            // 2. Language selector (matches exact enum option if present!)
+            if (combined.contains("lang")) {
+                val chosenLang = resolveLanguageForSchema(languageCode, pEnum, defaultVal)
+                data.put(chosenLang)
+                continue
+            }
+
+            // 3. Reference transcript / prompt text (IndicF5, F5-TTS)
+            if (
+                pName.contains("ref_text") ||
+                pName.contains("prompt_text") ||
+                combined.contains("reference text") ||
+                combined.contains("transcript") ||
+                (combined.contains("ref") && combined.contains("text"))
+            ) {
+                val refText = when {
+                    sampleTranscript.isNotBlank() -> sampleTranscript.trim()
+                    backend == CloneBackend.HF_INDICF5 -> "नमस्ते, यह मेरी असली आवाज़ का साफ़ सैंपल है।"
+                    defaultVal is String -> defaultVal
+                    else -> ""
+                }
+                data.put(refText)
+                continue
+            }
+
+            // 4. Dropdown / Radio / Enum string parameter (not language) -> keep Space default
+            if (pEnum != null && pEnum.length() > 0) {
+                data.put(defaultVal ?: pEnum.opt(0) ?: JSONObject.NULL)
+                continue
+            }
+
+            // 5. Boolean / Checkbox parameters
+            if (pType == "boolean" || pComp.contains("checkbox")) {
+                val boolVal = when {
+                    combined.contains("agree") || combined.contains("term") || combined.contains("license") -> true
+                    combined.contains("mic") -> false
+                    defaultVal is Boolean -> defaultVal
+                    else -> false
+                }
+                data.put(boolVal)
+                continue
+            }
+
+            // 6. Numeric / Slider parameters
+            if (pType == "number" || pType == "integer" || pComp.contains("slider") || pComp.contains("number")) {
+                val numVal: Any = when {
+                    combined.contains("exag") -> exag
+                    combined.contains("cfg") -> cfgWeight
+                    combined.contains("temp") -> temperature
+                    combined.contains("seed") -> 0
+                    defaultVal != null -> defaultVal
+                    else -> 0
+                }
+                data.put(numVal)
+                continue
+            }
+
+            // 7. Main text-to-synthesize parameter
+            if (pType == "string" || pComp.contains("text")) {
+                val isExplicitText = combined.contains("text") ||
+                    combined.contains("gen") ||
+                    combined.contains("prompt") ||
+                    combined.contains("script") ||
+                    combined.contains("input") ||
+                    combined.contains("synth")
+                if (!mainTextAssigned && (isExplicitText || pComp.contains("textbox"))) {
+                    data.put(chunkText)
+                    mainTextAssigned = true
+                } else if (defaultVal != null) {
+                    data.put(defaultVal)
+                } else if (!mainTextAssigned) {
+                    data.put(chunkText)
+                    mainTextAssigned = true
+                } else {
+                    data.put("")
+                }
+                continue
+            }
+
+            // 8. Anything else (State, JSON, etc.)
+            data.put(defaultVal ?: JSONObject.NULL)
+        }
+
+        return data
+    }
+
+    private fun resolveLanguageForSchema(
+        languageCode: String,
+        enumArr: JSONArray?,
+        defaultVal: Any?
+    ): Any {
+        if (enumArr != null && enumArr.length() > 0) {
+            val aliases = languageAliases[languageCode] ?: listOf(languageCode)
+            val options = (0 until enumArr.length()).mapNotNull { enumArr.optString(it, "").takeIf { s -> s.isNotBlank() } }
+
+            // Exact match first
+            for (alias in aliases) {
+                val exact = options.firstOrNull { it.equals(alias, ignoreCase = true) }
+                if (exact != null) return exact
+            }
+            // Prefix / token match (e.g. "hi - Hindi" or "Hindi (hi)")
+            for (alias in aliases) {
+                val partial = options.firstOrNull { opt ->
+                    val low = opt.lowercase(Locale.US)
+                    low.startsWith("$alias ") || low.startsWith("$alias-") || low.contains("($alias)") || low.contains(alias)
+                }
+                if (partial != null) return partial
+            }
+            if (defaultVal != null) return defaultVal
+            return options.firstOrNull() ?: languageCode
+        }
+        return languageCode
+    }
+
+    private fun buildFallbackPayload(
+        backend: CloneBackend,
+        chunkText: String,
+        languageCode: String,
+        fileDataObj: JSONObject,
+        sampleTranscript: String,
+        expressiveness: Float,
+        voiceSimilarity: Float,
+        temperature: Double
+    ): Pair<List<String>, JSONArray> {
+        return when (backend) {
+            CloneBackend.HF_CHATTERBOX -> {
+                val cfgWeight = (0.38f + voiceSimilarity.coerceIn(0f, 1f) * 0.54f).toDouble()
+                val exag = (0.20f + expressiveness.coerceIn(0f, 1f) * 0.80f).toDouble()
+                val data = JSONArray().apply {
+                    put(chunkText)
+                    put(languageCode)
+                    put(fileDataObj)
+                    put(exag)
+                    put(temperature)
+                    put(0)
+                    put(cfgWeight)
+                }
+                listOf("generate_tts_audio", "generate", "predict") to data
+            }
+
+            CloneBackend.HF_INDICF5 -> {
+                val refText = sampleTranscript.ifBlank { "नमस्ते, यह मेरी असली आवाज़ का साफ़ सैंपल है।" }
+                val data = JSONArray().apply {
+                    put(chunkText)
+                    put(fileDataObj)
+                    put(refText)
+                }
+                listOf("synthesize_speech", "generate", "predict") to data
+            }
+
+            CloneBackend.HF_F5TTS -> {
+                val data = JSONArray().apply {
+                    put(fileDataObj)
+                    put(sampleTranscript)
+                    put(chunkText)
+                    put(false)
+                    put(0.15)
+                    put(32)
+                    put(1.0)
+                }
+                listOf("basic_tts", "infer", "predict") to data
+            }
+
+            CloneBackend.HF_XTTS -> {
+                val xttsLang = if (languageCode in setOf("hi", "ar", "en", "tr")) languageCode else "hi"
+                val data = JSONArray().apply {
+                    put(chunkText)
+                    put(xttsLang)
+                    put(fileDataObj)
+                    put(JSONObject.NULL)
+                    put(false)
+                    put(false)
+                    put(false)
+                    put(true)
+                }
+                listOf("predict", "generate") to data
+            }
+
+            else -> {
+                val data = JSONArray().apply {
+                    put(chunkText)
+                    put(fileDataObj)
+                }
+                listOf("predict", "generate") to data
+            }
+        }
+    }
+
     fun splitCloneChunks(text: String, maxChars: Int): List<String> {
         if (text.length <= maxChars) return listOf(text)
         val result = mutableListOf<String>()
@@ -319,7 +724,6 @@ class VoiceCloneEngine {
                     result.add(buf.toString().trim())
                     buf.clear()
                 }
-                // Split by comma/pause first before hard word split for natural makhraj breathing
                 val subParts = clean.split(Regex("(?<=[,،;])\\s+"))
                 for (sub in subParts) {
                     if (sub.length <= maxChars) {
@@ -360,41 +764,14 @@ class VoiceCloneEngine {
         return result.ifEmpty { listOf(text) }
     }
 
-    private fun discoverGradioEndpoints(baseUrl: String, hfToken: String): List<String> {
-        val out = mutableListOf<String>()
-        for (infoUrl in listOf("$baseUrl/gradio_api/info", "$baseUrl/info")) {
-            try {
-                val req = Request.Builder().url(infoUrl).get().apply {
-                    if (hfToken.isNotBlank()) header("Authorization", "Bearer $hfToken")
-                }.build()
-                client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val json = JSONObject(resp.body?.string().orEmpty())
-                        val named = json.optJSONObject("named_endpoints")
-                        if (named != null) {
-                            val keys = named.keys()
-                            while (keys.hasNext()) {
-                                val k = keys.next().removePrefix("/")
-                                if (k.isNotBlank()) out.add(k)
-                            }
-                        }
-                        if (out.isNotEmpty()) return out
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return out
-    }
-
-    private fun uploadToGradio(baseUrl: String, hfToken: String, file: File): String {
+    private fun uploadToGradio(baseUrl: String, hfToken: String, file: File): Pair<String, String> {
         val mime = detectAudioMime(file.name)
         val uploadEndpoints = listOf(
-            "$baseUrl/gradio_api/upload",
-            "$baseUrl/upload"
+            "$baseUrl/gradio_api/upload" to "/gradio_api/file=",
+            "$baseUrl/upload" to "/file="
         )
         var lastErr = ""
-        for (url in uploadEndpoints) {
+        for ((url, filePrefix) in uploadEndpoints) {
             val body = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("files", file.name, file.asRequestBody(mime.toMediaType()))
@@ -406,28 +783,29 @@ class VoiceCloneEngine {
                 if (resp.isSuccessful) {
                     val str = resp.body?.string().orEmpty().trim()
                     val arr = JSONArray(str)
-                    if (arr.length() > 0) return arr.getString(0)
+                    if (arr.length() > 0) return arr.getString(0) to filePrefix
                 } else {
                     lastErr = "HTTP ${resp.code}"
                 }
             }
         }
-        throw IllegalStateException("Server upload fail ($lastErr). Space abhi busy/sleep par hai.")
+        throw IllegalStateException("Upload fail ($lastErr)")
     }
 
     private fun startGradioCall(
         baseUrl: String,
         hfToken: String,
+        preferredPrefix: String,
         endpoints: List<String>,
         payloadData: JSONArray
     ): Triple<String, String, String> {
-        val prefixes = listOf("/gradio_api/call", "/call")
+        val prefixes = listOf(preferredPrefix, "/gradio_api", "").distinct()
         val jsonBody = JSONObject().put("data", payloadData).toString()
         var lastError = ""
 
         for (prefix in prefixes) {
             for (ep in endpoints) {
-                val url = "$baseUrl$prefix/$ep"
+                val url = "$baseUrl$prefix/call/$ep"
                 val req = Request.Builder()
                     .url(url)
                     .post(jsonBody.toRequestBody("application/json".toMediaType()))
@@ -443,17 +821,18 @@ class VoiceCloneEngine {
                             return Triple(prefix, ep, eventId)
                         }
                     } else {
-                        lastError = "HTTP ${resp.code} at $prefix/$ep"
+                        lastError = "HTTP ${resp.code} ($ep)"
                     }
                 }
             }
         }
-        throw IllegalStateException("Server busy hai ($lastError).")
+        throw IllegalStateException("Call fail ($lastError)")
     }
 
     private fun readGradioSseResult(
         sseUrl: String,
         hfToken: String,
+        backendName: String,
         partLabel: String,
         onProgress: (String) -> Unit
     ): JSONArray {
@@ -467,10 +846,10 @@ class VoiceCloneEngine {
 
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Cloning stream fail (HTTP ${resp.code}).")
+                throw IllegalStateException("Stream HTTP ${resp.code}")
             }
             val source = resp.body?.source()
-                ?: throw IllegalStateException("Empty stream from server.")
+                ?: throw IllegalStateException("Empty stream")
 
             var currentEvent = ""
             while (!source.exhausted()) {
@@ -479,15 +858,18 @@ class VoiceCloneEngine {
                     line.startsWith("event:") -> {
                         currentEvent = line.removePrefix("event:").trim()
                         if (currentEvent == "heartbeat") {
-                            onProgress("GPU par exact voice ban rahi hai$partLabel...")
+                            onProgress("$backendName GPU queue mein process ho raha hai$partLabel...")
                         }
                     }
                     line.startsWith("data:") -> {
                         val payload = line.removePrefix("data:").trim()
                         if (currentEvent == "error") {
-                            throw IllegalStateException(
-                                "HF Space GPU quota/busy: ${payload.take(150)}. Settings mein free HF Token daalein (daily reset)."
-                            )
+                            val cleanErr = if (payload == "null" || payload.isBlank()) {
+                                "Space runtime/GPU error (null)"
+                            } else {
+                                payload.take(140)
+                            }
+                            throw IllegalStateException(cleanErr)
                         }
                         if (currentEvent == "complete") {
                             return JSONArray(payload)
@@ -496,7 +878,7 @@ class VoiceCloneEngine {
                 }
             }
         }
-        throw IllegalStateException("Server ne cloning complete nahi kiya.")
+        throw IllegalStateException("Stream incomplete")
     }
 
     private fun downloadGradioAudioWithFallback(baseUrl: String, hfToken: String, dataArray: JSONArray): ByteArray {
@@ -543,7 +925,7 @@ class VoiceCloneEngine {
         extractFromAny(dataArray)
 
         if (candidateUrls.isEmpty()) {
-            throw IllegalStateException("Server response mein audio link nahi mila.")
+            throw IllegalStateException("No audio link in response")
         }
 
         var lastCode = 404
@@ -564,7 +946,7 @@ class VoiceCloneEngine {
             } catch (_: Exception) {
             }
         }
-        throw IllegalStateException("Generated audio download fail (HTTP $lastCode).")
+        throw IllegalStateException("Audio download fail (HTTP $lastCode)")
     }
 
     private fun detectAudioMime(fileName: String): String {

@@ -9,23 +9,23 @@ enum class ClonePreset(
 ) {
     EXACT_MATCH(
         title = "Exact Match",
-        subtitle = "Bilkul wahi awaaz",
-        similarity = 0.90f,
-        expressiveness = 0.40f,
-        makhrajCrispness = 0.85f
+        subtitle = "Same awaaz",
+        similarity = 0.88f,
+        expressiveness = 0.42f,
+        makhrajCrispness = 0.82f
     ),
     NATURAL(
         title = "Natural",
-        subtitle = "Saaf & balanced",
-        similarity = 0.78f,
+        subtitle = "Balanced",
+        similarity = 0.76f,
         expressiveness = 0.55f,
-        makhrajCrispness = 0.75f
+        makhrajCrispness = 0.74f
     ),
     EXPRESSIVE(
-        title = "Bayan / Story",
-        subtitle = "Asar-daar & deep",
+        title = "Bayan",
+        subtitle = "Deep & rich",
         similarity = 0.72f,
-        expressiveness = 0.75f,
+        expressiveness = 0.74f,
         makhrajCrispness = 0.80f
     )
 }
@@ -40,35 +40,42 @@ enum class CloneBackend(
     AUTO_SMART(
         id = "auto_smart",
         title = "Auto Smart Failover",
-        subtitle = "Best free model auto-select + backup agar server busy ho",
+        subtitle = "Auto-schema detection + multi-server backup",
         badge = "BEST",
         defaultSpaceUrl = "https://resembleai-chatterbox-multilingual-tts.hf.space"
     ),
     HF_CHATTERBOX(
         id = "hf_chatterbox",
-        title = "Chatterbox Multilingual AI",
-        subtitle = "Exact voice match • Hindi, Urdu, Arabic, English, Turkish",
+        title = "Chatterbox Multilingual",
+        subtitle = "Exact voice match • Hindi, Urdu, Arabic, English",
         badge = "EXACT",
         defaultSpaceUrl = "https://resembleai-chatterbox-multilingual-tts.hf.space"
     ),
     HF_INDICF5(
         id = "hf_indicf5",
         title = "IndicF5 Indian AI",
-        subtitle = "Desi Indian accents • Hindi, Bengali, Tamil, Marathi, Gujarati",
+        subtitle = "Natural Hindi, Bengali, Tamil, Marathi, Gujarati",
         badge = "INDIAN",
         defaultSpaceUrl = "https://ai4bharat-indicf5.hf.space"
+    ),
+    HF_F5TTS(
+        id = "hf_f5tts",
+        title = "F5-TTS Zero-Shot",
+        subtitle = "Fast realistic cloning with auto-transcription",
+        badge = "FAST",
+        defaultSpaceUrl = "https://mrfakename-e2-f5-tts.hf.space"
     ),
     HF_XTTS(
         id = "hf_xtts",
         title = "XTTS-v2 Multilingual",
-        subtitle = "Smooth multilingual voice cloning backup (17+ languages)",
+        subtitle = "Classic multilingual voice cloning backup",
         badge = "BACKUP",
         defaultSpaceUrl = "https://coqui-xtts.hf.space"
     ),
     COLAB_CUSTOM(
         id = "colab_custom",
-        title = "Custom / Colab Server",
-        subtitle = "Apna private Colab/Cloudflare GPU URL (Optional)",
+        title = "Custom Space / Colab",
+        subtitle = "Apna HF Space URL ya Colab URL (Zero Queue)",
         badge = "CUSTOM",
         defaultSpaceUrl = ""
     );
